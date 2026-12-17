@@ -180,7 +180,7 @@ void displayBegin(const Config &cfg) {
 
   lcd.init();
   lcd.setRotation(cfg.rotation);
-  lcd.setBrightness((uint8_t)(cfg.brightness * 255 / 100));
+  backlightSet(cfg.brightness);
 
   canvas.setColorDepth(16);
   canvas.setPsram(true);
