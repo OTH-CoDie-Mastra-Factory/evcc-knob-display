@@ -52,6 +52,11 @@ void confirmPendingMode() {
   ui.pending = -1;
 }
 
+void wakeDisplay() {
+  displayAsleep = false;
+  backlightSet(cfg.brightness);
+}
+
 }  // namespace
 
 void setup() {
@@ -82,8 +87,7 @@ void loop() {
     lastActivity = now;
     if (displayAsleep) {
       // First input after sleep just wakes the display, it doesn't act on the turn.
-      displayAsleep = false;
-      backlightSet(cfg.brightness);
+      wakeDisplay();
     } else {
       int from = ui.pending >= 0 ? ui.pending : (state.mode >= 0 ? state.mode : MODE_OFF);
       int dir = steps > 0 ? 1 : -1;
@@ -98,8 +102,7 @@ void loop() {
   if (pressed) {
     lastActivity = now;
     if (displayAsleep) {
-      displayAsleep = false;
-      backlightSet(cfg.brightness);
+      wakeDisplay();
     } else {
       confirmPendingMode();
     }
