@@ -173,14 +173,14 @@ void drawPvAndCharge(const EvccState &s) {
 
 }  // namespace
 
-void displayBegin(const Config & /*cfg*/) {
+void displayBegin(const Config &cfg) {
   pinMode(LCD_PWR_EN_PIN, OUTPUT);
   digitalWrite(LCD_PWR_EN_PIN, HIGH);
   delay(10);
 
   lcd.init();
-  lcd.setRotation(0);
-  lcd.setBrightness(255);
+  lcd.setRotation(cfg.rotation);
+  lcd.setBrightness((uint8_t)(cfg.brightness * 255 / 100));
 
   canvas.setColorDepth(16);
   canvas.setPsram(true);

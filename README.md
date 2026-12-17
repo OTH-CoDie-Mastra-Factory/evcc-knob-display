@@ -12,6 +12,9 @@ Not yet supported (tracked as follow-up issues): the CrowPanel 2.1" board, capac
 input, a settings UI / captive portal, and OTA updates. Until then, WiFi and evcc credentials
 are compiled into the firmware and changing them means re-flashing over USB.
 
+Work is tracked as GitHub issues with the label `evcc-knob-display`. Every change arrives as
+a pull request for human review.
+
 ## Hardware
 
 [Elecrow CrowPanel 1.28" HMI](https://www.elecrow.com/) — ESP32-S3R8, 240x240 round GC9A01
@@ -67,6 +70,10 @@ After flashing to real hardware with real evcc credentials:
 
 ## Project layout
 
+Logic (evcc API parsing, state, formatting) is kept separate from the hardware layer
+(display, encoder, WiFi), so the logic can be unit tested on the host without any hardware
+attached:
+
 - `src/config.h` / `config.cpp` — settings model, URL/loadpoint validation, `secrets.h` loading
 - `src/evcc_state.h` — last-known evcc state shared by parsing, the state machine, and the UI
 - `src/evcc_parse.h` / `evcc_parse.cpp` — pure evcc JSON response parsing (native-testable)
@@ -76,4 +83,14 @@ After flashing to real hardware with real evcc credentials:
 - `src/display.h` / `display_knob.cpp` — GC9A01 renderer (LovyanGFX)
 - `src/main.cpp` — wires everything together for the real firmware
 
-Work is tracked as GitHub issues. Every change arrives as a pull request for human review.
+## Engineering rules
+
+- Every logic change (parsing, state, formatting, calculations) comes with
+  new unit tests that prove it.
+- Existing tests are never deleted, skipped or weakened. If behaviour
+  intentionally changes such that an existing test must change too, that is
+  flagged for a human decision rather than silently edited.
+- Hardware-only changes (display, encoder, WiFi) come with a manual device
+  test checklist instead of unit tests.
+- Every change goes through a Refactor pass and is opened as a pull request
+  for human review before merging.
