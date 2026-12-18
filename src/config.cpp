@@ -14,6 +14,8 @@ std::string normalizeBaseUrl(std::string url) {
   auto notSpace = [](unsigned char c) { return !std::isspace(c); };
   url.erase(url.begin(), std::find_if(url.begin(), url.end(), notSpace));
   url.erase(std::find_if(url.rbegin(), url.rend(), notSpace).base(), url.end());
+  auto hash = url.find('#');
+  if (hash != std::string::npos) url.erase(hash);
   while (!url.empty() && url.back() == '/') url.pop_back();
   if (!url.empty() && !hasScheme(url)) url = "http://" + url;
   return url;

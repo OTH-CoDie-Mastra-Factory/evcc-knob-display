@@ -29,7 +29,8 @@ struct Config {
   uint8_t rotation = 0;              // screen rotation in 90 deg steps clockwise (0..3)
 };
 
-// Trims whitespace, strips trailing '/', and prefixes "http://" when the URL has no scheme.
+// Trims whitespace, strips a #... fragment and trailing '/', and prefixes "http://" when the
+// URL has no scheme.
 std::string normalizeBaseUrl(std::string url);
 
 // Bounds check used before indexing evcc's loadpoints array.

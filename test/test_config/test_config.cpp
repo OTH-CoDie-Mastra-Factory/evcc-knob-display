@@ -21,6 +21,10 @@ static void test_normalize_strips_multiple_trailing_slashes() {
   TEST_ASSERT_EQUAL_STRING("http://evcc.local:7070", normalizeBaseUrl("http://evcc.local:7070///").c_str());
 }
 
+static void test_normalize_strips_fragment() {
+  TEST_ASSERT_EQUAL_STRING("http://host:7070", normalizeBaseUrl("http://host:7070/#/").c_str());
+}
+
 static void test_valid_loadpoint_bounds() {
   Config cfg;
   cfg.loadpoint = 1;
@@ -63,6 +67,7 @@ int main(int argc, char **argv) {
   RUN_TEST(test_normalize_keeps_https);
   RUN_TEST(test_normalize_trims_whitespace_and_trailing_slash);
   RUN_TEST(test_normalize_strips_multiple_trailing_slashes);
+  RUN_TEST(test_normalize_strips_fragment);
   RUN_TEST(test_valid_loadpoint_bounds);
   RUN_TEST(test_parse_wake_minutes_accepts_in_range);
   RUN_TEST(test_parse_wake_minutes_rejects_out_of_range);
