@@ -1,0 +1,45 @@
+#include "config.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace {
+bool hasScheme(const std::string &s) {
+  return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0;
+}
+}  // namespace
+
+std::string normalizeBaseUrl(std::string url) {
+  auto notSpace = [](unsigned char c) { return !std::isspace(c); };
+  url.erase(url.begin(), std::find_if(url.begin(), url.end(), notSpace));
+  url.erase(std::find_if(url.rbegin(), url.rend(), notSpace).base(), url.end());
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  if (!url.empty() && !hasScheme(url)) url = "http://" + url;
+  return url;
+}
+
+bool isValidLoadpoint(const Config &cfg, int lpCount) {
+  return cfg.loadpoint >= 1 && cfg.loadpoint <= lpCount;
+}
+
+#ifdef ARDUINO
+#include "secrets.h"
+
+#ifndef EVCC_PASSWORD
+#define EVCC_PASSWORD ""
+#endif
+#ifndef EVCC_TOKEN
+#define EVCC_TOKEN ""
+#endif
+
+Config configFromSecrets() {
+  Config cfg;
+  cfg.wifiSsid = WIFI_SSID;
+  cfg.wifiPass = WIFI_PASS;
+  cfg.evccUrl = normalizeBaseUrl(EVCC_URL);
+  cfg.loadpoint = EVCC_LOADPOINT;
+  cfg.evccPass = EVCC_PASSWORD;
+  cfg.evccToken = EVCC_TOKEN;
+  return cfg;
+}
+#endif

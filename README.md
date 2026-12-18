@@ -1,27 +1,87 @@
 # evcc-knob-display
 
-Firmware for an ESP32-S3 rotary knob display that shows and controls [evcc](https://evcc.io).
+Firmware for the [Elecrow CrowPanel 1.28"](https://www.elecrow.com/) ESP32-S3 rotary knob
+display, showing and controlling an [evcc](https://evcc.io) charging loadpoint. Ported from
+[flushbug/wallbox-knob-display](https://github.com/flushbug/wallbox-knob-display).
 
-## Goal
+**Status:** first installable version. Connects to WiFi, polls evcc directly over its REST
+API (no Home Assistant), renders the charge ring / battery / phase UI on the round 240x240
+display, and changes the charge mode (Off / Smart / Fast) by turning and pressing the knob.
 
-Firmware for an ESP32-S3 rotary knob display that shows evcc status (charge
-power, mode, state of charge) and lets you change the charge mode by turning
-the knob.
+Not yet supported (tracked as follow-up issues): the CrowPanel 2.1" board, capacitive touch
+input, a settings UI / captive portal, and OTA updates. Until then, WiFi and evcc credentials
+are compiled into the firmware and changing them means re-flashing over USB.
 
-## Status
+Work is tracked as GitHub issues with the label `evcc-knob-display`. Every change arrives as
+a pull request for human review.
 
-Porting in progress. An existing codebase is being ported to the ESP32-S3
-knob display with Mastra Factory. Target board, framework and source project
-are still to be decided.
+## Hardware
 
-Work is tracked as GitHub issues with the label `evcc-knob-display`. Every
-change arrives as a pull request for human review.
+[Elecrow CrowPanel 1.28" HMI](https://www.elecrow.com/) — ESP32-S3R8, 240x240 round GC9A01
+display, rotary encoder + push button.
 
-## Planned structure
+| Signal          | GPIO |
+| --------------- | ---- |
+| LCD SCLK        | 10   |
+| LCD MOSI        | 11   |
+| LCD DC          | 3    |
+| LCD CS          | 9    |
+| LCD RST         | 14   |
+| LCD backlight   | 46   |
+| LCD power enable| 1    |
+| Encoder A       | 45   |
+| Encoder B       | 42   |
+| Encoder button  | 41   |
 
-Logic (evcc API parsing, state, formatting) is kept separate from the
-hardware layer (display, encoder, WiFi), so the logic can be unit tested on
-the host without any hardware attached.
+## Building and flashing
+
+Requires [PlatformIO](https://platformio.org/).
+
+```sh
+cp include/secrets.example.h include/secrets.h
+# edit include/secrets.h with your WiFi and evcc details
+pio run -e elecrow-knob-128 -t upload
+```
+
+`include/secrets.h` is gitignored; it is never committed.
+
+## Running the unit tests
+
+The portable domain logic (config validation, evcc response parsing, mode-select state
+machine) has no Arduino dependency and runs on the host:
+
+```sh
+pio test -e native
+```
+
+## Manual device test checklist
+
+After flashing to real hardware with real evcc credentials:
+
+1. Power on; the display should boot and show "evcc offline" until WiFi/evcc connect.
+2. Compare the rendered charge ring, PV power, home/car battery, and active phases against
+   evcc's own web UI for the same loadpoint.
+3. Turn the knob: the mode box should preselect the next mode in orange. Leave it alone for
+   8s and confirm it reverts to the previous mode without sending anything to evcc.
+4. Turn the knob again and press it: confirm the mode change shows up in evcc's web UI.
+5. Leave the display idle past the configured timeout and confirm it sleeps (backlight off),
+   then confirm any knob input wakes it without changing the mode.
+6. Let it run for ~15 minutes watching for crashes or stuck/incorrect readings.
+
+## Project layout
+
+Logic (evcc API parsing, state, formatting) is kept separate from the hardware layer
+(display, encoder, WiFi), so the logic can be unit tested on the host without any hardware
+attached:
+
+- `src/config.h` / `config.cpp` — settings model, URL/loadpoint validation, `secrets.h` loading
+- `src/evcc_state.h` — last-known evcc state shared by parsing, the state machine, and the UI
+- `src/evcc_parse.h` / `evcc_parse.cpp` — pure evcc JSON response parsing (native-testable)
+- `src/evcc_client.h` / `evcc_client.cpp` — background FreeRTOS task polling evcc over HTTP
+- `src/mode_fsm.h` / `mode_fsm.cpp` — mode-select / timeout / animation state machine (native-testable)
+- `src/knob.h` / `knob.cpp` — rotary encoder + button driver
+- `src/display.h` / `display_knob.cpp` — GC9A01 renderer (LovyanGFX)
+- `src/main.cpp` — wires everything together for the real firmware
 
 ## Engineering rules
 

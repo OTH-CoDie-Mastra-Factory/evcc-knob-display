@@ -1,0 +1,135 @@
+// Real firmware entry point for the Elecrow CrowPanel 1.28" knob display.
+//
+// Wiring: configFromSecrets() -> displayBegin()/knobBegin() -> WiFi connect ->
+// evccClientBegin() background polling task -> loop() reads the knob, drives the
+// mode-select state machine, posts mode changes, and redraws the display.
+#include <Arduino.h>
+#include <WiFi.h>
+
+#include "config.h"
+#include "display.h"
+#include "evcc_client.h"
+#include "evcc_state.h"
+#include "knob.h"
+#include "mode_fsm.h"
+
+namespace {
+
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
+constexpr uint32_t RENDER_INTERVAL_MS = 500;
+constexpr uint32_t ANIM_INTERVAL_MS = 400;
+
+Config cfg;
+UiState ui;
+uint32_t lastActivity = 0;
+uint32_t lastRenderMs = 0;
+uint32_t lastAnimMs = 0;
+uint32_t lastEvccVersion = 0;
+bool displayAsleep = false;
+
+void connectWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPass.c_str());
+  Serial.printf("WiFi: connecting to %s...\n", cfg.wifiSsid.c_str());
+
+  uint32_t start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
+    delay(250);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("WiFi: connected, IP %s\n", WiFi.localIP().toString().c_str());
+  } else {
+    Serial.println("WiFi: connect timed out, will keep retrying in the background");
+    WiFi.setAutoReconnect(true);
+  }
+}
+
+// Applies a confirmed mode change: posts it to evcc and clears the pending selection.
+void confirmPendingMode() {
+  if (ui.pending < 0) return;
+  evccClientSetMode(ui.pending);
+  ui.pending = -1;
+}
+
+void wakeDisplay() {
+  displayAsleep = false;
+  backlightSet(cfg.brightness);
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(500);
+  Serial.println("evcc-knob-display: boot (elecrow-knob-128)");
+
+  cfg = configFromSecrets();
+
+  displayBegin(cfg);
+  knobBegin();
+
+  connectWifi();
+  evccClientBegin(cfg);
+
+  lastActivity = millis();
+}
+
+void loop() {
+  uint32_t now = millis();
+
+  int steps = knobTakeSteps();
+  bool pressed = knobTakePress();
+
+  EvccState state = evccClientGet();
+
+  if (steps != 0) {
+    lastActivity = now;
+    if (displayAsleep) {
+      // First input after sleep just wakes the display, it doesn't act on the turn.
+      wakeDisplay();
+    } else {
+      int from = ui.pending >= 0 ? ui.pending : (state.mode >= 0 ? state.mode : MODE_OFF);
+      int dir = steps > 0 ? 1 : -1;
+      for (int i = 0; i < abs(steps); i++) {
+        from = nextMode(from, dir, cfg);
+      }
+      ui.pending = from;
+      ui.pendingAt = now;
+    }
+  }
+
+  if (pressed) {
+    lastActivity = now;
+    if (displayAsleep) {
+      wakeDisplay();
+    } else {
+      confirmPendingMode();
+    }
+  }
+
+  if (ui.pending >= 0 && pendingExpired(ui.pendingAt, now)) {
+    ui.pending = -1;
+  }
+
+  if (!displayAsleep && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
+    displayAsleep = true;
+    backlightSet(0);
+  }
+
+  if (!displayAsleep && now - lastAnimMs >= ANIM_INTERVAL_MS) {
+    lastAnimMs = now;
+    if (isAnimationActive(state, cfg)) {
+      ui.animStep = nextAnimStep(ui.animStep, 8);
+    }
+  }
+
+  bool stateChanged = evccClientVersion() != lastEvccVersion;
+  if (!displayAsleep && (stateChanged || now - lastRenderMs >= RENDER_INTERVAL_MS)) {
+    lastRenderMs = now;
+    lastEvccVersion = evccClientVersion();
+    displayRender(state, ui, cfg);
+  }
+
+  delay(10);
+}
