@@ -48,6 +48,19 @@ pio run -e elecrow-knob-128 -t upload
 
 `include/secrets.h` is gitignored; it is never committed.
 
+## Continuous integration
+
+Every push and pull request runs the native unit tests and then builds the `elecrow-knob-128`
+firmware in GitHub Actions (`.github/workflows/firmware.yml`); the resulting
+`bootloader.bin`, `partitions.bin`, and `firmware.bin` are downloadable from the workflow run
+as the `firmware-elecrow-knob-128` artifact. Pushing a `vX.Y.Z` tag additionally attaches those
+same binaries to a GitHub Release.
+
+The CI build compiles against the placeholder values in `include/secrets.example.h`, since
+real WiFi/evcc credentials are never available to CI. This proves the firmware compiles and is
+flashable, but it will not connect to any real network or evcc instance — flashing a working
+device still requires a local build with a real `include/secrets.h` as described above.
+
 ## Running the unit tests
 
 The portable domain logic (config validation, evcc response parsing, mode-select state
