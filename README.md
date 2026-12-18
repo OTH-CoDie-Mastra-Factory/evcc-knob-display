@@ -74,7 +74,9 @@ pio test -e native
 
 After flashing to real hardware with real evcc credentials:
 
-1. Power on; the display should boot and show "evcc offline" until WiFi/evcc connect.
+1. Power on; the display should boot and show "evcc offline" until WiFi/evcc connect. With
+   `pio device monitor` attached, any WiFi, HTTP, or JSON parsing failure while polling evcc
+   prints a `evcc: <reason>` line; the log stops once evcc is reachable again.
 2. Compare the rendered charge ring, PV power, home/car battery, and active phases against
    evcc's own web UI for the same loadpoint.
 3. Turn the knob: the mode box should preselect the next mode in orange. Leave it alone for

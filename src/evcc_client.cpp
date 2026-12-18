@@ -32,6 +32,7 @@ bool login() {
   HTTPClient http;
   http.setTimeout(3000);
   if (!http.begin(url("/api/auth/login"))) return false;
+  http.useHTTP10(true);
 
   const char *headerKeys[] = {"Set-Cookie"};
   http.collectHeaders(headerKeys, 1);
@@ -78,6 +79,9 @@ void buildStateFilter(JsonDocument &filter) {
 
 void publish(EvccState next) {
   next.updatedAt = millis();
+  if (!next.error.empty()) {
+    Serial.printf("evcc: %s\n", next.error.c_str());
+  }
   xSemaphoreTake(g_lock, portMAX_DELAY);
   g_state = next;
   xSemaphoreGive(g_lock);
@@ -100,6 +104,7 @@ void poll() {
     publish(next);
     return;
   }
+  http.useHTTP10(true);
   addAuth(http);
 
   int code = http.GET();
@@ -136,6 +141,7 @@ bool postMode(int mode) {
     HTTPClient http;
     http.setTimeout(3000);
     if (!http.begin(url(path.c_str()))) return false;
+    http.useHTTP10(true);
     addAuth(http);
     int code = http.POST("");
     http.end();
