@@ -1,15 +1,21 @@
 #include "web_server.h"
 
+#include <DNSServer.h>
 #include <WebServer.h>
 
 #include "mode_fsm.h"
 #include "settings_store.h"
+#include "setup_mode.h"
 
 namespace {
 
 WebServer g_server(80);
+DNSServer g_dnsServer;
 Config *g_cfg = nullptr;
 volatile bool g_wakeLatch = false;
+bool g_setupMode = false;
+volatile bool g_setupSavedLatch = false;
+std::string g_setupError;
 
 String renderPage(const std::string &error = "") {
   String html = "<!DOCTYPE html><html><head><title>evcc-knob-display</title></head><body>";
@@ -27,7 +33,34 @@ String renderPage(const std::string &error = "") {
   return html;
 }
 
+String renderSetupPage(const std::string &error = "") {
+  String html = "<!DOCTYPE html><html><head><title>evcc-knob setup</title></head><body>";
+  html += "<h1>evcc-knob-display setup</h1>";
+  if (!error.empty()) {
+    html += "<p style=\"color:red\">" + String(error.c_str()) + "</p>";
+  }
+  html += "<form method=\"POST\" action=\"/setup\">";
+  html += "<label>WiFi network name: <input type=\"text\" name=\"ssid\" value=\"";
+  html += String(g_cfg->wifiSsid.c_str());
+  html += "\"></label><br>";
+  html += "<label>WiFi password (leave blank to keep current): <input type=\"password\" name=\"wifiPass\"></label><br>";
+  html += "<label>evcc URL: <input type=\"text\" name=\"evccUrl\" value=\"";
+  html += String(g_cfg->evccUrl.c_str());
+  html += "\"></label><br>";
+  html += "<label>Loadpoint number: <input type=\"text\" name=\"loadpoint\" value=\"";
+  html += String(g_cfg->loadpoint);
+  html += "\"></label><br>";
+  html += "<label>evcc password (leave blank to keep current): <input type=\"password\" name=\"evccPass\"></label><br>";
+  html += "<label>evcc API token (leave blank to keep current): <input type=\"password\" name=\"evccToken\"></label><br>";
+  html += "<button type=\"submit\">Save</button>";
+  html += "</form>";
+  html += "</body></html>";
+  return html;
+}
+
 void handleRoot() { g_server.send(200, "text/html", renderPage()); }
+
+void handleSetupRoot() { g_server.send(200, "text/html", renderSetupPage(g_setupError)); }
 
 void handleWake() {
   g_wakeLatch = true;
@@ -49,6 +82,39 @@ void handleSettings() {
   g_server.send(303);
 }
 
+void handleSetup() {
+  SetupFormInput in;
+  in.ssid = g_server.arg("ssid").c_str();
+  in.wifiPass = g_server.arg("wifiPass").c_str();
+  in.evccUrl = g_server.arg("evccUrl").c_str();
+  in.loadpoint = g_server.arg("loadpoint").c_str();
+  in.evccPass = g_server.arg("evccPass").c_str();
+  in.evccToken = g_server.arg("evccToken").c_str();
+
+  Config merged;
+  std::string error;
+  if (!validateSetupForm(*g_cfg, in, merged, error)) {
+    g_setupError = error;
+    g_server.send(400, "text/html", renderSetupPage(error));
+    return;
+  }
+
+  *g_cfg = merged;
+  settingsStoreSave(*g_cfg);
+  g_setupError.clear();
+  g_setupSavedLatch = true;
+
+  g_server.sendHeader("Location", "/");
+  g_server.send(303);
+}
+
+// Most phones/laptops probe a handful of well-known URLs to detect a captive portal; redirect
+// anything unknown to "/" so that probe opens the setup page automatically.
+void handleCaptivePortalRedirect() {
+  g_server.sendHeader("Location", "http://192.168.4.1/", true);
+  g_server.send(302, "text/plain", "");
+}
+
 }  // namespace
 
 void webServerBegin(Config &cfg) {
@@ -61,10 +127,36 @@ void webServerBegin(Config &cfg) {
   g_server.begin();
 }
 
-void webServerHandle() { g_server.handleClient(); }
+void webServerHandle() {
+  if (g_setupMode) g_dnsServer.processNextRequest();
+  g_server.handleClient();
+}
 
 bool webServerTakeWake() {
   if (!g_wakeLatch) return false;
   g_wakeLatch = false;
+  return true;
+}
+
+void webServerSetSetupMode(bool active) {
+  if (active == g_setupMode) return;
+  g_setupMode = active;
+
+  if (active) {
+    g_setupError.clear();
+    g_server.on("/", HTTP_GET, handleSetupRoot);
+    g_server.on("/setup", HTTP_POST, handleSetup);
+    g_server.onNotFound(handleCaptivePortalRedirect);
+    g_dnsServer.start(53, "*", IPAddress(192, 168, 4, 1));
+  } else {
+    g_dnsServer.stop();
+    g_server.on("/", HTTP_GET, handleRoot);
+    g_server.onNotFound([]() { g_server.send(404, "text/plain", "Not found"); });
+  }
+}
+
+bool webServerTakeSetupSaved() {
+  if (!g_setupSavedLatch) return false;
+  g_setupSavedLatch = false;
   return true;
 }

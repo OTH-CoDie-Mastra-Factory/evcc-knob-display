@@ -15,5 +15,10 @@ struct UiState {
 
 void displayBegin(const Config &cfg);
 void displayRender(const EvccState &s, const UiState &ui, const Config &cfg);
-void displayRenderNotConfigured();
+// Shown while the device is in setup mode (captive portal open): the AP name to join and
+// the setup URL.
+void displayRenderSetupMode(const std::string &apSsid);
+// Shown briefly after a WiFi connect attempt in setup mode failed, before reopening the
+// captive portal.
+void displayRenderWifiFailed();
 void backlightSet(uint8_t percent);

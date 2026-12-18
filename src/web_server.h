@@ -10,8 +10,18 @@
 // calling this. Call once from setup().
 void webServerBegin(Config &cfg);
 
-// Services pending HTTP requests. Call once per loop() iteration.
+// Services pending HTTP requests (and, while in setup mode, pending DNS requests for the
+// captive portal). Call once per loop() iteration.
 void webServerHandle();
 
 // Returns true once if GET/POST /wake was hit since the last call, and clears the latch.
 bool webServerTakeWake();
+
+// Switches the server between normal operation (settings page at "/") and setup mode
+// (captive-portal setup page at "/", DNS redirect for captive-portal probes). Call after
+// webServerBegin(). Safe to call repeatedly with the same value.
+void webServerSetSetupMode(bool active);
+
+// Returns true once if the setup form was submitted and validated successfully since the
+// last call (settings already saved to cfg/storage by the handler), and clears the latch.
+bool webServerTakeSetupSaved();

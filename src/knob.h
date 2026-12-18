@@ -17,3 +17,7 @@ int knobTakeSteps();
 
 // Returns true once if the button was pressed (and released) since the last call.
 bool knobTakePress();
+
+// Returns the current raw button state (true = held down). Safe to call repeatedly from
+// loop() to time a long-press without blocking; does not consume/affect knobTakePress().
+bool knobButtonIsDown();
