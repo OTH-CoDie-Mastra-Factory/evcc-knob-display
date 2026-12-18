@@ -209,12 +209,26 @@ void backlightSet(uint8_t percent) {
   lcd.setBrightness((uint8_t)(percent * 255 / 100));
 }
 
-void displayRenderNotConfigured() {
+void displayRenderSetupMode(const std::string &apSsid) {
   canvas.fillSprite(C_BG);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(C_WHITE, C_BG);
-  canvas.drawString("Not configured", SCREEN_W / 2, SCREEN_H / 2 - 12);
+  canvas.drawString("Setup mode", SCREEN_W / 2, SCREEN_H / 2 - 36);
   canvas.setTextColor(C_GREY, C_BG);
-  canvas.drawString("Flash settings or secrets.h", SCREEN_W / 2, SCREEN_H / 2 + 12);
+  canvas.drawString("Join WiFi:", SCREEN_W / 2, SCREEN_H / 2 - 8);
+  canvas.setTextColor(C_WHITE, C_BG);
+  canvas.drawString(apSsid.c_str(), SCREEN_W / 2, SCREEN_H / 2 + 16);
+  canvas.setTextColor(C_GREY, C_BG);
+  canvas.drawString("http://192.168.4.1", SCREEN_W / 2, SCREEN_H / 2 + 44);
+  canvas.pushSprite(0, 0);
+}
+
+void displayRenderWifiFailed() {
+  canvas.fillSprite(C_BG);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(C_WHITE, C_BG);
+  canvas.drawString("WiFi connect failed", SCREEN_W / 2, SCREEN_H / 2 - 12);
+  canvas.setTextColor(C_GREY, C_BG);
+  canvas.drawString("Reopening setup...", SCREEN_W / 2, SCREEN_H / 2 + 12);
   canvas.pushSprite(0, 0);
 }

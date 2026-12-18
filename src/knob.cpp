@@ -82,3 +82,7 @@ bool knobTakePress() {
   interrupts();
   return pressed;
 }
+
+bool knobButtonIsDown() {
+  return digitalRead(PIN_BUTTON) == LOW;
+}
