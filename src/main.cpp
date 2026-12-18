@@ -1,8 +1,10 @@
 // Real firmware entry point for the Elecrow CrowPanel 1.28" knob display.
 //
-// Wiring: configFromSecrets() -> displayBegin()/knobBegin() -> WiFi connect ->
-// evccClientBegin() background polling task -> loop() reads the knob, drives the
-// mode-select state machine, posts mode changes, and redraws the display.
+// Wiring: displayBegin()/knobBegin() -> optional factory reset (hold button 10s at boot)
+// -> settingsStoreBoot() (loads NVS settings, imports secrets.h once, or shows
+// "Not configured") -> WiFi connect -> evccClientBegin() background polling task ->
+// loop() reads the knob, drives the mode-select state machine, posts mode changes, and
+// redraws the display.
 #include <Arduino.h>
 #include <WiFi.h>
 
@@ -12,6 +14,8 @@
 #include "evcc_state.h"
 #include "knob.h"
 #include "mode_fsm.h"
+#include "settings_codec.h"
+#include "settings_store.h"
 #include "web_server.h"
 
 namespace {
@@ -19,6 +23,7 @@ namespace {
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
 constexpr uint32_t RENDER_INTERVAL_MS = 500;
 constexpr uint32_t ANIM_INTERVAL_MS = 400;
+constexpr uint32_t FACTORY_RESET_HOLD_MS = 10000;
 
 Config cfg;
 UiState ui;
@@ -28,6 +33,13 @@ uint32_t lastRenderMs = 0;
 uint32_t lastAnimMs = 0;
 uint32_t lastEvccVersion = 0;
 bool displayAsleep = false;
+bool g_configured = false;
+
+void logConfigSummary(const Config &cfg) {
+  Serial.printf("settings: ssid=%s evccUrl=%s loadpoint=%d evccPass=%s evccToken=%s\n",
+                cfg.wifiSsid.c_str(), cfg.evccUrl.c_str(), cfg.loadpoint,
+                redactSecret(cfg.evccPass).c_str(), redactSecret(cfg.evccToken).c_str());
+}
 
 void connectWifi() {
   WiFi.mode(WIFI_STA);
@@ -67,10 +79,22 @@ void setup() {
   delay(500);
   Serial.println("evcc-knob-display: boot (elecrow-knob-128)");
 
-  cfg = configFromSecrets();
-
   displayBegin(cfg);
+
+  if (knobFactoryResetHeld(FACTORY_RESET_HOLD_MS)) {
+    Serial.println("settings: factory reset held at boot, erasing stored settings");
+    settingsStoreReset();
+  }
   knobBegin();
+
+  g_configured = settingsStoreBoot(cfg);
+  if (!g_configured) {
+    Serial.println("settings: not configured");
+    displayRenderNotConfigured();
+    return;
+  }
+
+  logConfigSummary(cfg);
 
   connectWifi();
   evccClientBegin(cfg);
@@ -81,6 +105,11 @@ void setup() {
 }
 
 void loop() {
+  if (!g_configured) {
+    delay(100);
+    return;
+  }
+
   uint32_t now = millis();
 
   webServerHandle();

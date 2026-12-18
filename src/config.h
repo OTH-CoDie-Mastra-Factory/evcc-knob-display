@@ -40,9 +40,10 @@ bool isValidLoadpoint(const Config &cfg, int lpCount);
 // (empty, non-numeric, or out of range).
 bool parseWakeMinutes(const std::string &s, uint16_t &outMinutes);
 
-#ifdef ARDUINO
+#if defined(ARDUINO) && __has_include("secrets.h")
+#define HAS_SECRETS_H
 // Builds a Config from the WIFI_SSID / WIFI_PASS / EVCC_URL / ... #defines in secrets.h.
-// Not available under the native test build: secrets.h isn't required there, tests build
-// Config values directly.
+// Not available under the native test build, or an Arduino build with no secrets.h: in
+// both cases tests/the settings store build Config values without it.
 Config configFromSecrets();
 #endif

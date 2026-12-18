@@ -30,6 +30,9 @@ jobs:
 
       - uses: ./.github/actions/setup-platformio
 
+      - name: Build firmware without secrets.h (proves it's optional)
+        run: pio run -e elecrow-knob-128
+
       - name: Use placeholder credentials
         run: cp include/secrets.example.h include/secrets.h
 
