@@ -1,14 +1,11 @@
 #include "web_server.h"
 
-#include <Preferences.h>
 #include <WebServer.h>
 
 #include "mode_fsm.h"
+#include "settings_store.h"
 
 namespace {
-
-constexpr char PREFS_NAMESPACE[] = "wakecfg";
-constexpr char PREFS_KEY_WAKE_MINUTES[] = "wakeMin";
 
 WebServer g_server(80);
 Config *g_cfg = nullptr;
@@ -46,10 +43,7 @@ void handleSettings() {
   }
 
   g_cfg->wakeMinutes = minutes;
-  Preferences prefs;
-  prefs.begin(PREFS_NAMESPACE, false);
-  prefs.putUShort(PREFS_KEY_WAKE_MINUTES, minutes);
-  prefs.end();
+  settingsStoreSave(*g_cfg);
 
   g_server.sendHeader("Location", "/");
   g_server.send(303);
@@ -59,13 +53,6 @@ void handleSettings() {
 
 void webServerBegin(Config &cfg) {
   g_cfg = &cfg;
-
-  Preferences prefs;
-  prefs.begin(PREFS_NAMESPACE, true);
-  if (prefs.isKey(PREFS_KEY_WAKE_MINUTES)) {
-    cfg.wakeMinutes = prefs.getUShort(PREFS_KEY_WAKE_MINUTES, cfg.wakeMinutes);
-  }
-  prefs.end();
 
   g_server.on("/", HTTP_GET, handleRoot);
   g_server.on("/wake", HTTP_GET, handleWake);

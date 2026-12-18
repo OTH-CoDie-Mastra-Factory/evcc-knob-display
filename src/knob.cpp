@@ -43,6 +43,18 @@ void IRAM_ATTR buttonIsr() {
 
 }  // namespace
 
+bool knobFactoryResetHeld(uint32_t holdMs) {
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+  if (digitalRead(PIN_BUTTON) != LOW) return false;
+
+  uint32_t start = millis();
+  while (millis() - start < holdMs) {
+    if (digitalRead(PIN_BUTTON) != LOW) return false;
+    delay(10);
+  }
+  return true;
+}
+
 void knobBegin() {
   pinMode(PIN_ENC_A, INPUT_PULLUP);
   pinMode(PIN_ENC_B, INPUT_PULLUP);

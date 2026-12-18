@@ -208,3 +208,13 @@ void backlightSet(uint8_t percent) {
   if (percent > 100) percent = 100;
   lcd.setBrightness((uint8_t)(percent * 255 / 100));
 }
+
+void displayRenderNotConfigured() {
+  canvas.fillSprite(C_BG);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(C_WHITE, C_BG);
+  canvas.drawString("Not configured", SCREEN_W / 2, SCREEN_H / 2 - 12);
+  canvas.setTextColor(C_GREY, C_BG);
+  canvas.drawString("Flash settings or secrets.h", SCREEN_W / 2, SCREEN_H / 2 + 12);
+  canvas.pushSprite(0, 0);
+}

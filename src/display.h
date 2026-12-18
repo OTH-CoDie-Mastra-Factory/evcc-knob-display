@@ -15,4 +15,5 @@ struct UiState {
 
 void displayBegin(const Config &cfg);
 void displayRender(const EvccState &s, const UiState &ui, const Config &cfg);
+void displayRenderNotConfigured();
 void backlightSet(uint8_t percent);

@@ -2,7 +2,14 @@
 // (encoder A = GPIO45, B = GPIO42, switch = GPIO41). Arduino-only, interrupt-driven.
 #pragma once
 
+#include <cstdint>
+
 void knobBegin();
+
+// Polls the button pin directly (no interrupts yet) for holdMs milliseconds. Returns true
+// only if it stayed held (LOW, since the pin is pulled up) for the whole duration. Call
+// before knobBegin() so the raw pin state isn't affected by the encoder/button ISRs.
+bool knobFactoryResetHeld(uint32_t holdMs);
 
 // Returns accumulated encoder detents since the last call (positive = clockwise) and
 // resets the counter to zero.

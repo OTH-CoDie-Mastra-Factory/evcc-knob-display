@@ -36,7 +36,7 @@ bool parseWakeMinutes(const std::string &s, uint16_t &outMinutes) {
   return true;
 }
 
-#ifdef ARDUINO
+#ifdef HAS_SECRETS_H
 #include "secrets.h"
 
 #ifndef EVCC_PASSWORD
