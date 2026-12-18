@@ -7,10 +7,13 @@ display, showing and controlling an [evcc](https://evcc.io) charging loadpoint. 
 **Status:** first installable version. Connects to WiFi, polls evcc directly over its REST
 API (no Home Assistant), renders the charge ring / battery / phase UI on the round 240x240
 display, and changes the charge mode (Off / Smart / Fast) by turning and pressing the knob.
+A small LAN-only web server lets another device (e.g. a motion sensor) wake the display with
+`GET/POST /wake`, and a settings page at `/` lets you change how long the display stays
+awake after a wake (default 10 minutes, persisted across reboots).
 
 Not yet supported (tracked as follow-up issues): the CrowPanel 2.1" board, capacitive touch
-input, a settings UI / captive portal, and OTA updates. Until then, WiFi and evcc credentials
-are compiled into the firmware and changing them means re-flashing over USB.
+input, a captive portal for WiFi/evcc setup, and OTA updates. Until then, WiFi and evcc
+credentials are compiled into the firmware and changing them means re-flashing over USB.
 
 Work is tracked as GitHub issues with the label `evcc-knob-display`. Every change arrives as
 a pull request for human review.
@@ -66,7 +69,12 @@ After flashing to real hardware with real evcc credentials:
 4. Turn the knob again and press it: confirm the mode change shows up in evcc's web UI.
 5. Leave the display idle past the configured timeout and confirm it sleeps (backlight off),
    then confirm any knob input wakes it without changing the mode.
-6. Let it run for ~15 minutes watching for crashes or stuck/incorrect readings.
+6. With the display asleep, `curl http://<device-ip>/wake` (or a GET in a browser) and confirm
+   it wakes and stays on for the configured wake duration even with no further input, then
+   goes back to sleep after that window elapses.
+7. Open `http://<device-ip>/` in a browser, change the wake duration, and confirm the new
+   value is rejected if out of range (1-1440) and otherwise takes effect and survives a reboot.
+8. Let it run for ~15 minutes watching for crashes or stuck/incorrect readings.
 
 ## Project layout
 
@@ -78,9 +86,10 @@ attached:
 - `src/evcc_state.h` — last-known evcc state shared by parsing, the state machine, and the UI
 - `src/evcc_parse.h` / `evcc_parse.cpp` — pure evcc JSON response parsing (native-testable)
 - `src/evcc_client.h` / `evcc_client.cpp` — background FreeRTOS task polling evcc over HTTP
-- `src/mode_fsm.h` / `mode_fsm.cpp` — mode-select / timeout / animation state machine (native-testable)
+- `src/mode_fsm.h` / `mode_fsm.cpp` — mode-select / timeout / animation state machine, plus the wake-hold timer (native-testable)
 - `src/knob.h` / `knob.cpp` — rotary encoder + button driver
 - `src/display.h` / `display_knob.cpp` — GC9A01 renderer (LovyanGFX)
+- `src/web_server.h` / `web_server.cpp` — LAN-only `/wake` endpoint and settings page, wake duration persisted via NVS (`Preferences`)
 - `src/main.cpp` — wires everything together for the real firmware
 
 ## Engineering rules

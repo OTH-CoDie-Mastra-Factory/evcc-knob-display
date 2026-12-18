@@ -17,6 +17,13 @@ bool pendingExpired(uint32_t pendingAt, uint32_t now, uint32_t timeoutMs = 8000)
 // True once the display should go to sleep. timeoutS == 0 means never sleep.
 bool displayShouldSleep(uint32_t lastActivity, uint32_t now, uint16_t timeoutS);
 
+// Converts the configured wake-hold window (minutes) to milliseconds.
+uint32_t wakeHoldMs(uint16_t wakeMinutes);
+
+// True while the display should be held awake after an explicit wake (HTTP /wake or
+// a knob press while asleep), independent of the idle timeout.
+bool wakeHoldActive(uint32_t wakeAt, uint32_t now, uint32_t holdMs);
+
 // Advances the charge/battery animation step, cycling through 0..animSteps+2.
 int nextAnimStep(int step, int animSteps);
 
