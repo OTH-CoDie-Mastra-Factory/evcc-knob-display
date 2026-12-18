@@ -1,10 +1,11 @@
 // Real firmware entry point for the Elecrow CrowPanel 1.28" knob display.
 //
-// Wiring: displayBegin()/knobBegin() -> optional factory reset (hold button 10s at boot)
-// -> settingsStoreBoot() (loads NVS settings, imports secrets.h once, or shows
-// "Not configured") -> WiFi connect -> evccClientBegin() background polling task ->
-// loop() reads the knob, drives the mode-select state machine, posts mode changes, and
-// redraws the display.
+// Wiring: displayBegin() -> optional factory reset (hold button 10s at boot; erases NVS
+// and always shows "Not configured" this cycle, deferring any secrets.h reimport to the
+// next boot) -> knobBegin() -> settingsStoreBoot() (loads NVS settings, imports secrets.h
+// once, or shows "Not configured") -> WiFi connect -> evccClientBegin() background
+// polling task -> loop() reads the knob, drives the mode-select state machine, posts mode
+// changes, and redraws the display.
 #include <Arduino.h>
 #include <WiFi.h>
 
@@ -81,13 +82,17 @@ void setup() {
 
   displayBegin(cfg);
 
-  if (knobFactoryResetHeld(FACTORY_RESET_HOLD_MS)) {
+  bool factoryReset = knobFactoryResetHeld(FACTORY_RESET_HOLD_MS);
+  if (factoryReset) {
     Serial.println("settings: factory reset held at boot, erasing stored settings");
     settingsStoreReset();
   }
   knobBegin();
 
-  g_configured = settingsStoreBoot(cfg);
+  // Skip settingsStoreBoot() this cycle after a factory reset, even if secrets.h is
+  // compiled in: land on "Not configured" as unambiguous confirmation of the erase. A
+  // reimport from secrets.h (if present) happens on the next boot, like a fresh device.
+  g_configured = !factoryReset && settingsStoreBoot(cfg);
   if (!g_configured) {
     Serial.println("settings: not configured");
     displayRenderNotConfigured();

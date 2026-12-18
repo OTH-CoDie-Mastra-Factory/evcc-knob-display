@@ -49,18 +49,28 @@ class PreferencesKV : public SettingsKV {
 }  // namespace
 
 bool settingsStoreBoot(Config &cfg) {
-  PreferencesKV kv(true);
-  bool hasStored = hasStoredSettings(kv);
-  uint16_t storedVersion = storedSettingsVersion(kv);
+  bool hasStored;
+  uint16_t storedVersion;
+  SettingsSource source;
 #ifdef HAS_SECRETS_H
   constexpr bool kHasSecrets = true;
 #else
   constexpr bool kHasSecrets = false;
 #endif
 
-  switch (decideSettingsSource(hasStored, storedVersion, kHasSecrets)) {
-    case SettingsSource::Stored:
+  {
+    // Scoped so the read-only handle closes before Import/Stored open their own.
+    PreferencesKV kv(true);
+    hasStored = hasStoredSettings(kv);
+    storedVersion = storedSettingsVersion(kv);
+    source = decideSettingsSource(hasStored, storedVersion, kHasSecrets);
+    if (source == SettingsSource::Stored) {
       decodeConfig(cfg, kv);
+    }
+  }
+
+  switch (source) {
+    case SettingsSource::Stored:
       return true;
 
     case SettingsSource::Import: {
