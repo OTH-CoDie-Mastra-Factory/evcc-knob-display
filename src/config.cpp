@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 
 namespace {
 bool hasScheme(const std::string &s) {
@@ -20,6 +21,17 @@ std::string normalizeBaseUrl(std::string url) {
 
 bool isValidLoadpoint(const Config &cfg, int lpCount) {
   return cfg.loadpoint >= 1 && cfg.loadpoint <= lpCount;
+}
+
+bool parseWakeMinutes(const std::string &s, uint16_t &outMinutes) {
+  if (s.empty()) return false;
+  for (char c : s) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+  }
+  long value = std::strtol(s.c_str(), nullptr, 10);
+  if (value < 1 || value > 1440) return false;
+  outMinutes = static_cast<uint16_t>(value);
+  return true;
 }
 
 #ifdef ARDUINO

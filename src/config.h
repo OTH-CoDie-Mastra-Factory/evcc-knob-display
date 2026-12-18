@@ -17,6 +17,8 @@ struct Config {
   std::string evccToken;             // alternatively an evcc API key (Bearer), takes precedence
   uint16_t pollMs = 2000;
   uint16_t timeoutS = 120;           // display timeout, 0 = never off
+  uint16_t wakeMinutes = 10;         // minutes the display stays on after an explicit
+                                     // wake (HTTP /wake or knob input while asleep)
   float maxKw = 22.0f;               // full scale of the charge ring
   bool modeEnabled[MODE_COUNT] = {true, true, true};
   std::string label[MODE_COUNT] = {"Off", "Smart", "Fast"};
@@ -32,6 +34,11 @@ std::string normalizeBaseUrl(std::string url);
 
 // Bounds check used before indexing evcc's loadpoints array.
 bool isValidLoadpoint(const Config &cfg, int lpCount);
+
+// Parses the /settings web form's wakeMinutes field: digits-only, range 1..1440
+// (1 minute .. 24h). Leaves outMinutes unchanged and returns false on anything else
+// (empty, non-numeric, or out of range).
+bool parseWakeMinutes(const std::string &s, uint16_t &outMinutes);
 
 #ifdef ARDUINO
 // Builds a Config from the WIFI_SSID / WIFI_PASS / EVCC_URL / ... #defines in secrets.h.

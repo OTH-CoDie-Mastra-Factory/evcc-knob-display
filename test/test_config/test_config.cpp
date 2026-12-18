@@ -31,6 +31,32 @@ static void test_valid_loadpoint_bounds() {
   TEST_ASSERT_FALSE(isValidLoadpoint(cfg, 2));
 }
 
+static void test_parse_wake_minutes_accepts_in_range() {
+  uint16_t minutes = 0;
+  TEST_ASSERT_TRUE(parseWakeMinutes("10", minutes));
+  TEST_ASSERT_EQUAL_UINT16(10, minutes);
+  TEST_ASSERT_TRUE(parseWakeMinutes("1", minutes));
+  TEST_ASSERT_EQUAL_UINT16(1, minutes);
+  TEST_ASSERT_TRUE(parseWakeMinutes("1440", minutes));
+  TEST_ASSERT_EQUAL_UINT16(1440, minutes);
+}
+
+static void test_parse_wake_minutes_rejects_out_of_range() {
+  uint16_t minutes = 42;
+  TEST_ASSERT_FALSE(parseWakeMinutes("0", minutes));
+  TEST_ASSERT_FALSE(parseWakeMinutes("1441", minutes));
+  TEST_ASSERT_EQUAL_UINT16(42, minutes);  // unchanged on rejection
+}
+
+static void test_parse_wake_minutes_rejects_non_numeric() {
+  uint16_t minutes = 42;
+  TEST_ASSERT_FALSE(parseWakeMinutes("", minutes));
+  TEST_ASSERT_FALSE(parseWakeMinutes("abc", minutes));
+  TEST_ASSERT_FALSE(parseWakeMinutes("10m", minutes));
+  TEST_ASSERT_FALSE(parseWakeMinutes("-5", minutes));
+  TEST_ASSERT_EQUAL_UINT16(42, minutes);  // unchanged on rejection
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_normalize_adds_scheme);
@@ -38,5 +64,8 @@ int main(int argc, char **argv) {
   RUN_TEST(test_normalize_trims_whitespace_and_trailing_slash);
   RUN_TEST(test_normalize_strips_multiple_trailing_slashes);
   RUN_TEST(test_valid_loadpoint_bounds);
+  RUN_TEST(test_parse_wake_minutes_accepts_in_range);
+  RUN_TEST(test_parse_wake_minutes_rejects_out_of_range);
+  RUN_TEST(test_parse_wake_minutes_rejects_non_numeric);
   return UNITY_END();
 }

@@ -12,6 +12,7 @@
 #include "evcc_state.h"
 #include "knob.h"
 #include "mode_fsm.h"
+#include "web_server.h"
 
 namespace {
 
@@ -22,6 +23,7 @@ constexpr uint32_t ANIM_INTERVAL_MS = 400;
 Config cfg;
 UiState ui;
 uint32_t lastActivity = 0;
+uint32_t wakeAt = 0;  // millis() of the last explicit wake (HTTP /wake or knob-while-asleep)
 uint32_t lastRenderMs = 0;
 uint32_t lastAnimMs = 0;
 uint32_t lastEvccVersion = 0;
@@ -52,9 +54,10 @@ void confirmPendingMode() {
   ui.pending = -1;
 }
 
-void wakeDisplay() {
+void wakeDisplay(uint32_t now) {
   displayAsleep = false;
   backlightSet(cfg.brightness);
+  wakeAt = now;
 }
 
 }  // namespace
@@ -71,12 +74,19 @@ void setup() {
 
   connectWifi();
   evccClientBegin(cfg);
+  webServerBegin(cfg);
 
   lastActivity = millis();
+  wakeAt = millis() - wakeHoldMs(cfg.wakeMinutes);  // hold inactive until an explicit wake
 }
 
 void loop() {
   uint32_t now = millis();
+
+  webServerHandle();
+  if (webServerTakeWake()) {
+    wakeDisplay(now);
+  }
 
   int steps = knobTakeSteps();
   bool pressed = knobTakePress();
@@ -87,7 +97,7 @@ void loop() {
     lastActivity = now;
     if (displayAsleep) {
       // First input after sleep just wakes the display, it doesn't act on the turn.
-      wakeDisplay();
+      wakeDisplay(now);
     } else {
       int from = ui.pending >= 0 ? ui.pending : (state.mode >= 0 ? state.mode : MODE_OFF);
       int dir = steps > 0 ? 1 : -1;
@@ -102,7 +112,7 @@ void loop() {
   if (pressed) {
     lastActivity = now;
     if (displayAsleep) {
-      wakeDisplay();
+      wakeDisplay(now);
     } else {
       confirmPendingMode();
     }
@@ -112,7 +122,8 @@ void loop() {
     ui.pending = -1;
   }
 
-  if (!displayAsleep && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
+  bool wakeHeld = wakeHoldActive(wakeAt, now, wakeHoldMs(cfg.wakeMinutes));
+  if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
     displayAsleep = true;
     backlightSet(0);
   }

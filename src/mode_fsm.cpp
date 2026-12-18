@@ -19,6 +19,12 @@ bool displayShouldSleep(uint32_t lastActivity, uint32_t now, uint16_t timeoutS) 
   return timeoutS > 0 && now - lastActivity > (uint32_t)timeoutS * 1000;
 }
 
+uint32_t wakeHoldMs(uint16_t wakeMinutes) { return (uint32_t)wakeMinutes * 60000; }
+
+bool wakeHoldActive(uint32_t wakeAt, uint32_t now, uint32_t holdMs) {
+  return now - wakeAt < holdMs;
+}
+
 int nextAnimStep(int step, int animSteps) { return (step + 1) % (animSteps + 3); }
 
 bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold) {
