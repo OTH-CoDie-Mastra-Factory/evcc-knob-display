@@ -16,20 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Cache PlatformIO packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.platformio
-          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
-          restore-keys: |
-            platformio-${{ runner.os }}-
-
-      - name: Install PlatformIO
-        run: pip install -U platformio
+      - uses: ./.github/actions/setup-platformio
 
       - name: Run native unit tests
         run: pio test -e native
@@ -41,20 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Cache PlatformIO packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.platformio
-          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
-          restore-keys: |
-            platformio-${{ runner.os }}-
-
-      - name: Install PlatformIO
-        run: pip install -U platformio
+      - uses: ./.github/actions/setup-platformio
 
       - name: Use placeholder credentials
         run: cp include/secrets.example.h include/secrets.h
