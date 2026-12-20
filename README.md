@@ -17,13 +17,19 @@ Not yet supported (tracked as follow-up issues): the CrowPanel 2.1" board, capac
 input, the full settings page (WiFi/evcc fields and the evcc "Test" button, beyond the setup
 page covered here), and OTA updates.
 
+**Roadmap:** [`docs/specs/evcc-knob-remote.md`](docs/specs/evcc-knob-remote.md) is the approved
+target design for this project — five screens (Home / Mode / Limit / Energy flow / Plan) on an
+LVGL UI, running on two round knob+touch boards (2.1" and 1.8"). None of that is built yet; the
+rest of this README describes what the firmware actually does today.
+
 Work is tracked as GitHub issues with the label `evcc-knob-display`. Every change arrives as
 a pull request for human review.
 
 ## Hardware
 
 [Elecrow CrowPanel 1.28" HMI](https://www.elecrow.com/) — ESP32-S3R8, 240x240 round GC9A01
-display, rotary encoder + push button.
+display, rotary encoder + push button. This is the only board the firmware supports today; the
+spec above plans to replace it with the 2.1" and 1.8" boards and drop this one entirely (D-008).
 
 | Signal          | GPIO |
 | --------------- | ---- |
