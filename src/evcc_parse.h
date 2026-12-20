@@ -19,3 +19,7 @@ int modeIndex(const char *apiName, const Config &cfg);
 
 // Builds the "/api/loadpoints/<n>/mode/<name>" path used to POST a mode change.
 std::string modeRequestPath(const Config &cfg, int mode);
+
+// Builds the "/api/loadpoints/<n>/limitsoc/<value>" (socKnown) or ".../limitenergy/<value>"
+// (vehicle reports kWh only) path used to POST a SoC/energy limit change.
+std::string limitRequestPath(const Config &cfg, int value, bool socKnown);

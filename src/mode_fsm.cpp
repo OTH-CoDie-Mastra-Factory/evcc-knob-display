@@ -30,3 +30,24 @@ int nextAnimStep(int step, int animSteps) { return (step + 1) % (animSteps + 3);
 bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold) {
   return s.charging || (cfg.showHomeBatt && !std::isnan(s.battW) && std::fabs(s.battW) > threshold);
 }
+
+Screen homeScreenFor(bool pressed, uint32_t pressDurationMs) {
+  if (!pressed) return SCREEN_MODE;
+  return pressDurationMs >= 1000 ? SCREEN_LIMIT : SCREEN_ENERGY;
+}
+
+Screen cycleNext(Screen current) {
+  switch (current) {
+    case SCREEN_ENERGY: return SCREEN_PLAN;
+    case SCREEN_PLAN: return SCREEN_HOME;
+    default: return SCREEN_ENERGY;
+  }
+}
+
+int nextLimitValue(int from, int dir, bool socKnown) {
+  int maxValue = socKnown ? 100 : 60;
+  int next = from + dir * 5;
+  if (next < 0) return 0;
+  if (next > maxValue) return maxValue;
+  return next;
+}

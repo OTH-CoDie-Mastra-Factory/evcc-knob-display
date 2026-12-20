@@ -1,20 +1,14 @@
-// Interface between the firmware and the display driver. Kept separate from
-// display_knob.cpp so main.cpp doesn't need to know about LovyanGFX.
+// Interface between the firmware and the board's LVGL display driver. Screen content is
+// owned by ui_screens.h; this covers only panel bring-up and the pre-UI setup/WiFi-failed
+// screens shown before ui_screens is initialised.
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "config.h"
-#include "evcc_state.h"
-
-struct UiState {
-  int pending = -1;        // mode the knob has pre-selected but not confirmed, -1 = none
-  uint32_t pendingAt = 0;  // millis() the pending selection was made
-  int animStep = 0;        // charge/battery animation phase
-};
 
 void displayBegin(const Config &cfg);
-void displayRender(const EvccState &s, const UiState &ui, const Config &cfg);
 // Shown while the device is in setup mode (captive portal open): the AP name to join and
 // the setup URL.
 void displayRenderSetupMode(const std::string &apSsid);

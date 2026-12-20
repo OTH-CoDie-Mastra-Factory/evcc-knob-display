@@ -90,6 +90,41 @@ static void test_animation_inactive_when_home_battery_hidden() {
   TEST_ASSERT_FALSE(isAnimationActive(s, cfg));
 }
 
+static void test_home_screen_for_short_press_is_energy() {
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, homeScreenFor(true, 0));
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, homeScreenFor(true, 999));
+}
+
+static void test_home_screen_for_long_press_is_limit() {
+  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 1000));
+  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 5000));
+}
+
+static void test_home_screen_for_no_press_is_mode() {
+  TEST_ASSERT_EQUAL(SCREEN_MODE, homeScreenFor(false, 0));
+}
+
+static void test_cycle_next_energy_plan_home() {
+  TEST_ASSERT_EQUAL(SCREEN_PLAN, cycleNext(SCREEN_ENERGY));
+  TEST_ASSERT_EQUAL(SCREEN_HOME, cycleNext(SCREEN_PLAN));
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, cycleNext(SCREEN_HOME));
+}
+
+static void test_next_limit_value_steps_by_five() {
+  TEST_ASSERT_EQUAL(55, nextLimitValue(50, 1, true));
+  TEST_ASSERT_EQUAL(45, nextLimitValue(50, -1, true));
+}
+
+static void test_next_limit_value_clamps_percent_range() {
+  TEST_ASSERT_EQUAL(100, nextLimitValue(98, 1, true));
+  TEST_ASSERT_EQUAL(0, nextLimitValue(2, -1, true));
+}
+
+static void test_next_limit_value_clamps_kwh_range() {
+  TEST_ASSERT_EQUAL(60, nextLimitValue(58, 1, false));
+  TEST_ASSERT_EQUAL(0, nextLimitValue(2, -1, false));
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_next_mode_cycles_forward);
@@ -104,5 +139,12 @@ int main(int argc, char **argv) {
   RUN_TEST(test_animation_active_while_charging);
   RUN_TEST(test_animation_active_while_home_battery_above_threshold);
   RUN_TEST(test_animation_inactive_when_home_battery_hidden);
+  RUN_TEST(test_home_screen_for_short_press_is_energy);
+  RUN_TEST(test_home_screen_for_long_press_is_limit);
+  RUN_TEST(test_home_screen_for_no_press_is_mode);
+  RUN_TEST(test_cycle_next_energy_plan_home);
+  RUN_TEST(test_next_limit_value_steps_by_five);
+  RUN_TEST(test_next_limit_value_clamps_percent_range);
+  RUN_TEST(test_next_limit_value_clamps_kwh_range);
   return UNITY_END();
 }
