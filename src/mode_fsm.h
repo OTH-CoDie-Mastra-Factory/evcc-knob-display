@@ -29,3 +29,18 @@ int nextAnimStep(int step, int animSteps);
 
 // True while the charge/battery animation should keep advancing.
 bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold = 50.0f);
+
+// -- Screen navigation (evcc-knob-remote spec) --------------------------------------
+
+enum Screen { SCREEN_ENERGY = 0, SCREEN_HOME, SCREEN_MODE, SCREEN_LIMIT, SCREEN_PLAN };
+
+// Where a Home-screen press/tap lands. `pressed` false means "no press happened" (e.g. the
+// knob was only rotated, which opens the Mode picker at the call site instead).
+// press < 1000ms -> Energy flow; press >= 1000ms -> SoC limit editor.
+Screen homeScreenFor(bool pressed, uint32_t pressDurationMs);
+
+// Energy flow -> Plan -> Home -> Energy flow cycle, advanced by press or tap.
+Screen cycleNext(Screen current);
+
+// Clamp+step for the SoC/limit editor: steps by 5, clamped to 0-100 (percent) or 0-60 (kWh).
+int nextLimitValue(int from, int dir, bool socKnown);

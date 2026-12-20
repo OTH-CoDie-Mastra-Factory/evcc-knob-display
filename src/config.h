@@ -21,7 +21,7 @@ struct Config {
                                      // wake (HTTP /wake or knob input while asleep)
   float maxKw = 22.0f;               // full scale of the charge ring
   bool modeEnabled[MODE_COUNT] = {true, true, true};
-  std::string label[MODE_COUNT] = {"Off", "Smart", "Fast"};
+  std::string label[MODE_COUNT] = {"Aus", "Smart", "Schnell"};
   // evcc mode names; current evcc: off / smart / now (older versions: off / pv / now, plus minpv)
   std::string modeApi[MODE_COUNT] = {"off", "smart", "now"};
   bool showHomeBatt = true;          // false = no home battery on the display

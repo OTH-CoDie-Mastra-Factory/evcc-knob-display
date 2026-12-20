@@ -19,10 +19,15 @@ static void test_parses_modern_shape() {
   JsonDocument doc;
   deserializeJson(doc, R"({
     "pvPower": 1500.0,
+    "homePower": 650.0,
+    "gridPower": -200.0,
     "battery": {"soc": 80.0, "power": -120.0},
     "loadpoints": [
       {"chargePower": 7400.0, "charging": true, "connected": true, "mode": "smart",
-       "phasesActive": 3, "vehicleSoc": 55.0}
+       "phasesActive": 3, "vehicleSoc": 55.0, "vehicleTitle": "ZOE",
+       "limitSoc": 90, "limitEnergy": 0,
+       "effectivePlanSoc": 80, "planEnergy": 0,
+       "effectivePlanTime": "2023-03-05T07:00:00Z"}
     ]
   })");
 
@@ -31,6 +36,8 @@ static void test_parses_modern_shape() {
   TEST_ASSERT_TRUE(s.valid);
   TEST_ASSERT_EQUAL_STRING("", s.error.c_str());
   TEST_ASSERT_EQUAL_FLOAT(1500.0f, s.pvW);
+  TEST_ASSERT_EQUAL_FLOAT(650.0f, s.homeW);
+  TEST_ASSERT_EQUAL_FLOAT(-200.0f, s.gridW);
   TEST_ASSERT_EQUAL_FLOAT(80.0f, s.battSoc);
   TEST_ASSERT_EQUAL_FLOAT(-120.0f, s.battW);
   TEST_ASSERT_EQUAL_FLOAT(7400.0f, s.chargeW);
@@ -39,6 +46,50 @@ static void test_parses_modern_shape() {
   TEST_ASSERT_EQUAL(3, s.phases);
   TEST_ASSERT_EQUAL_FLOAT(55.0f, s.carSoc);
   TEST_ASSERT_EQUAL(MODE_SMART, s.mode);
+  TEST_ASSERT_TRUE(s.socKnown);
+  TEST_ASSERT_EQUAL_STRING("ZOE", s.vehicleName.c_str());
+  TEST_ASSERT_EQUAL(90, s.limitPct);
+  TEST_ASSERT_EQUAL(80, s.targetPct);
+  TEST_ASSERT_TRUE(s.hasPlan);
+  TEST_ASSERT_EQUAL_STRING("07:00", s.departure.c_str());
+}
+
+static void test_soc_unknown_vehicle_reports_energy_limit_instead() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({
+    "pvPower": 0.0,
+    "loadpoints": [
+      {"chargePower": 1200.0, "charging": true, "connected": true, "mode": "now",
+       "phasesActive": 1, "limitSoc": 0, "limitEnergy": 20.0,
+       "planEnergy": 40.0, "effectivePlanTime": "0001-01-01T00:00:00Z"}
+    ]
+  })");
+
+  EvccState s = parseEvccState(doc, testConfig());
+
+  TEST_ASSERT_TRUE(s.valid);
+  TEST_ASSERT_FALSE(s.socKnown);
+  TEST_ASSERT_EQUAL(20, s.limitKwh);
+  TEST_ASSERT_EQUAL(40, s.targetKwh);
+  TEST_ASSERT_FALSE(s.hasPlan);
+  TEST_ASSERT_EQUAL_STRING("", s.departure.c_str());
+}
+
+static void test_no_active_plan_has_no_departure() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({
+    "pvPower": 0.0,
+    "loadpoints": [
+      {"chargePower": 0.0, "charging": false, "connected": false, "mode": "off",
+       "phasesActive": 0, "planTime": "0001-01-01T00:00:00Z"}
+    ]
+  })");
+
+  EvccState s = parseEvccState(doc, testConfig());
+
+  TEST_ASSERT_TRUE(s.valid);
+  TEST_ASSERT_FALSE(s.hasPlan);
+  TEST_ASSERT_EQUAL_STRING("", s.departure.c_str());
 }
 
 static void test_parses_legacy_result_wrapped_shape_with_flat_battery() {
@@ -104,13 +155,35 @@ static void test_mode_request_path() {
   TEST_ASSERT_EQUAL_STRING("", modeRequestPath(cfg, MODE_COUNT).c_str());
 }
 
+static void test_limit_request_path_soc_known() {
+  Config cfg = testConfig();
+  cfg.loadpoint = 2;
+  TEST_ASSERT_EQUAL_STRING("/api/loadpoints/2/limitsoc/80", limitRequestPath(cfg, 80, true).c_str());
+}
+
+static void test_limit_request_path_soc_unknown_uses_energy() {
+  Config cfg = testConfig();
+  cfg.loadpoint = 1;
+  TEST_ASSERT_EQUAL_STRING("/api/loadpoints/1/limitenergy/40", limitRequestPath(cfg, 40, false).c_str());
+}
+
+static void test_limit_request_path_rejects_negative_value() {
+  Config cfg = testConfig();
+  TEST_ASSERT_EQUAL_STRING("", limitRequestPath(cfg, -1, true).c_str());
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_parses_modern_shape);
+  RUN_TEST(test_soc_unknown_vehicle_reports_energy_limit_instead);
+  RUN_TEST(test_no_active_plan_has_no_departure);
   RUN_TEST(test_parses_legacy_result_wrapped_shape_with_flat_battery);
   RUN_TEST(test_legacy_pv_and_minpv_map_to_smart);
   RUN_TEST(test_loadpoint_out_of_bounds_is_an_error);
   RUN_TEST(test_malformed_json_is_an_error_not_a_crash);
   RUN_TEST(test_mode_request_path);
+  RUN_TEST(test_limit_request_path_soc_known);
+  RUN_TEST(test_limit_request_path_soc_unknown_uses_energy);
+  RUN_TEST(test_limit_request_path_rejects_negative_value);
   return UNITY_END();
 }

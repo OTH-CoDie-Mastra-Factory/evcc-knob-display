@@ -4,6 +4,15 @@
 
 namespace {
 float num(JsonVariantConst v) { return v.is<float>() ? v.as<float>() : NAN; }
+
+// "2023-03-05T07:00:00Z" -> "07:00". evcc's zero time ("0001-01-01T00:00:00Z") means "no plan".
+std::string hhmmFromIso(const char *iso) {
+  if (!iso) return "";
+  if (!strncmp(iso, "0001-01-01", 10)) return "";
+  const char *t = strchr(iso, 'T');
+  if (!t || !t[1] || !t[2] || !t[3] || !t[4]) return "";
+  return std::string(t + 1, t + 6);  // "HH:MM"
+}
 }  // namespace
 
 int modeIndex(const char *apiName, const Config &cfg) {
@@ -49,6 +58,22 @@ EvccState parseEvccState(const JsonDocument &doc, const Config &cfg) {
   next.phases = lp["phasesActive"] | 0;
   next.carSoc = next.connected ? num(lp["vehicleSoc"]) : NAN;
   next.mode = modeIndex(lp["mode"] | "", cfg);
+
+  next.homeW = num(root["homePower"]);
+  next.gridW = num(root["gridPower"]);
+  next.vehicleName = lp["vehicleTitle"] | "";
+  next.socKnown = !(next.connected && lp["vehicleSoc"].isNull());
+  next.limitPct = lp["limitSoc"].is<int>() ? lp["limitSoc"].as<int>() : -1;
+  next.limitKwh = lp["limitEnergy"].is<float>() ? (int)lp["limitEnergy"].as<float>() : -1;
+  next.targetPct = lp["effectivePlanSoc"].is<int>() ? lp["effectivePlanSoc"].as<int>() : -1;
+  next.targetKwh = lp["planEnergy"].is<float>() ? (int)lp["planEnergy"].as<float>() : -1;
+  const char *planTimeIso = lp["effectivePlanTime"].is<const char *>()
+                                 ? lp["effectivePlanTime"].as<const char *>()
+                                 : (lp["planTime"].is<const char *>() ? lp["planTime"].as<const char *>() : "");
+  next.departure = hhmmFromIso(planTimeIso);
+  next.planWindow = "";  // evcc's /api/state has no cheapest-window field; left blank until confirmed
+  next.hasPlan = !next.departure.empty();
+
   next.valid = true;
   return next;
 }
@@ -56,4 +81,11 @@ EvccState parseEvccState(const JsonDocument &doc, const Config &cfg) {
 std::string modeRequestPath(const Config &cfg, int mode) {
   if (mode < 0 || mode >= MODE_COUNT) return "";
   return "/api/loadpoints/" + std::to_string((int)cfg.loadpoint) + "/mode/" + cfg.modeApi[mode];
+}
+
+std::string limitRequestPath(const Config &cfg, int value, bool socKnown) {
+  if (value < 0) return "";
+  std::string base = "/api/loadpoints/" + std::to_string((int)cfg.loadpoint) + "/";
+  return socKnown ? base + "limitsoc/" + std::to_string(value)
+                   : base + "limitenergy/" + std::to_string(value);
 }

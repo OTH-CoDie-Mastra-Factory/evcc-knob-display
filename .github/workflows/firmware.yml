@@ -22,31 +22,34 @@ jobs:
         run: pio test -e native
 
   build:
-    name: Build firmware
+    name: Build firmware (${{ matrix.env }})
     needs: test
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [elecrow-knob-2p1, esp32s3-knob-1p8]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-platformio
 
       - name: Build firmware without secrets.h (proves it's optional)
-        run: pio run -e elecrow-knob-128
+        run: pio run -e ${{ matrix.env }}
 
       - name: Use placeholder credentials
         run: cp include/secrets.example.h include/secrets.h
 
-      - name: Build elecrow-knob-128 firmware
-        run: pio run -e elecrow-knob-128
+      - name: Build ${{ matrix.env }} firmware
+        run: pio run -e ${{ matrix.env }}
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-elecrow-knob-128
+          name: firmware-${{ matrix.env }}
           path: |
-            .pio/build/elecrow-knob-128/bootloader.bin
-            .pio/build/elecrow-knob-128/partitions.bin
-            .pio/build/elecrow-knob-128/firmware.bin
+            .pio/build/${{ matrix.env }}/bootloader.bin
+            .pio/build/${{ matrix.env }}/partitions.bin
+            .pio/build/${{ matrix.env }}/firmware.bin
           retention-days: 30
 
   release:
@@ -56,17 +59,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    strategy:
+      matrix:
+        env: [elecrow-knob-2p1, esp32s3-knob-1p8]
     steps:
       - name: Download firmware artifact
         uses: actions/download-artifact@v4
         with:
-          name: firmware-elecrow-knob-128
-          path: firmware
+          name: firmware-${{ matrix.env }}
+          path: firmware-${{ matrix.env }}
 
       - name: Publish binaries to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            firmware/bootloader.bin
-            firmware/partitions.bin
-            firmware/firmware.bin
+            firmware-${{ matrix.env }}/bootloader.bin
+            firmware-${{ matrix.env }}/partitions.bin
+            firmware-${{ matrix.env }}/firmware.bin

@@ -18,4 +18,17 @@ struct EvccState {
   int mode = -1;                    // Mode index or -1 = unknown
   std::string error;                // last error message, empty if ok
   uint32_t updatedAt = 0;
+
+  // Added for the Energy flow / Plan / SoC limit editor screens (evcc-knob-remote spec).
+  bool socKnown = true;             // false: vehicle only reports energy added, not SoC %
+  int limitPct = -1;                // -1 = unknown; current SoC limit, percent (evcc limitSoc)
+  int limitKwh = -1;                // energy-based limit when !socKnown (evcc limitEnergy)
+  int targetPct = -1;               // charge plan target, percent
+  int targetKwh = -1;               // charge plan target, kWh, when !socKnown
+  float homeW = NAN;                // house consumption power (evcc homePower)
+  float gridW = NAN;                // grid import power, positive = import (evcc gridPower)
+  std::string vehicleName;          // empty = "Auto" fallback per spec
+  std::string departure;            // "HH:MM" target finish time, empty = no plan
+  std::string planWindow;           // "HH:MM-HH:MM" cheapest charge window, empty = no plan
+  bool hasPlan = false;
 };

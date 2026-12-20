@@ -1,15 +1,16 @@
-// Real firmware entry point for the Elecrow CrowPanel 1.28" knob display.
+// Firmware entry point, shared by all target boards.
 //
 // Wiring: displayBegin() -> optional factory reset (hold button 10s at boot; erases NVS
 // and always enters setup mode this cycle, deferring any secrets.h reimport to the next
 // boot) -> knobBegin() -> settingsStoreBoot() (loads NVS settings, imports secrets.h once,
 // or leaves cfg unconfigured) -> webServerBegin() -> either setup mode (captive portal, no
 // stored settings) or normal operation (WiFi connect -> evccClientBegin() background
-// polling task). loop() drives the knob/mode-select state machine, the display, and -- in
-// normal operation -- watches for the conditions that reopen setup mode (WiFi failing for
-// 3 minutes, or the knob button held 5 seconds).
+// polling task + uiScreensBegin()). loop() drives the knob/screen-nav state machine (via
+// ui_screens), the display, and -- in normal operation -- watches for the conditions that
+// reopen setup mode (WiFi failing for 3 minutes, or the knob button held 5 seconds).
 #include <Arduino.h>
 #include <WiFi.h>
+#include <lvgl.h>
 
 #include "config.h"
 #include "display.h"
@@ -20,6 +21,7 @@
 #include "settings_codec.h"
 #include "settings_store.h"
 #include "setup_mode.h"
+#include "ui_screens.h"
 #include "web_server.h"
 
 namespace {
@@ -29,20 +31,16 @@ constexpr uint32_t WIFI_SETUP_TIMEOUT_MS = 180000;   // 3 minutes of failed WiFi
 constexpr uint32_t WIFI_FAILED_SCREEN_MS = 5000;
 constexpr uint32_t BUTTON_HOLD_SETUP_MS = 5000;
 constexpr uint32_t SETUP_IDLE_TIMEOUT_MS = 600000;  // 10 minutes
-constexpr uint32_t RENDER_INTERVAL_MS = 500;
-constexpr uint32_t ANIM_INTERVAL_MS = 400;
 constexpr uint32_t FACTORY_RESET_HOLD_MS = 10000;
 
 Config cfg;
-UiState ui;
 uint32_t lastActivity = 0;
 uint32_t wakeAt = 0;  // millis() of the last explicit wake (HTTP /wake or knob-while-asleep)
-uint32_t lastRenderMs = 0;
-uint32_t lastAnimMs = 0;
 uint32_t lastEvccVersion = 0;
 bool displayAsleep = false;
 bool g_configured = false;
 bool evccStarted = false;
+bool uiStarted = false;
 
 bool setupActive = false;
 bool setupOpenedBecauseUnconfigured = false;
@@ -80,6 +78,12 @@ void startNetworkServices() {
   if (evccStarted) return;
   evccClientBegin(cfg);
   evccStarted = true;
+}
+
+void startUi() {
+  if (uiStarted) return;
+  uiScreensBegin(cfg);
+  uiStarted = true;
 }
 
 void enterSetupMode(bool becauseUnconfigured) {
@@ -125,6 +129,7 @@ void handleSetupModeLoop(uint32_t now) {
       wifiRetryStartedAt = 0;
       g_configured = true;
       startNetworkServices();
+      startUi();
       lastActivity = now;
       wakeAt = now - wakeHoldMs(cfg.wakeMinutes);
     } else {
@@ -149,13 +154,6 @@ void handleSetupModeLoop(uint32_t now) {
   }
 }
 
-// Applies a confirmed mode change: posts it to evcc and clears the pending selection.
-void confirmPendingMode() {
-  if (ui.pending < 0) return;
-  evccClientSetMode(ui.pending);
-  ui.pending = -1;
-}
-
 void wakeDisplay(uint32_t now) {
   displayAsleep = false;
   backlightSet(cfg.brightness);
@@ -167,7 +165,7 @@ void wakeDisplay(uint32_t now) {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("evcc-knob-display: boot (elecrow-knob-128)");
+  Serial.println("evcc-knob-display: boot");
 
   displayBegin(cfg);
 
@@ -196,6 +194,7 @@ void setup() {
   connectWifi();
   wifiRetryStartedAt = WiFi.status() == WL_CONNECTED ? 0 : millis();
   startNetworkServices();
+  startUi();
 
   lastActivity = millis();
   wakeAt = millis() - wakeHoldMs(cfg.wakeMinutes);  // hold inactive until an explicit wake
@@ -208,11 +207,13 @@ void loop() {
 
   if (setupActive) {
     handleSetupModeLoop(now);
+    lv_timer_handler();
     delay(10);
     return;
   }
 
   if (!g_configured) {
+    lv_timer_handler();
     delay(100);
     return;
   }
@@ -247,6 +248,7 @@ void loop() {
 
   int steps = knobTakeSteps();
   bool pressed = knobTakePress();
+  uint32_t pressDurationMs = pressed ? knobTakePressDurationMs() : 0;
 
   EvccState state = evccClientGet();
 
@@ -256,13 +258,10 @@ void loop() {
       // First input after sleep just wakes the display, it doesn't act on the turn.
       wakeDisplay(now);
     } else {
-      int from = ui.pending >= 0 ? ui.pending : (state.mode >= 0 ? state.mode : MODE_OFF);
       int dir = steps > 0 ? 1 : -1;
       for (int i = 0; i < abs(steps); i++) {
-        from = nextMode(from, dir, cfg);
+        uiScreensHandleRotate(dir);
       }
-      ui.pending = from;
-      ui.pendingAt = now;
     }
   }
 
@@ -271,13 +270,13 @@ void loop() {
     if (displayAsleep) {
       wakeDisplay(now);
     } else {
-      confirmPendingMode();
+      uiScreensHandlePress(true, pressDurationMs);
     }
   }
 
-  if (ui.pending >= 0 && pendingExpired(ui.pendingAt, now)) {
-    ui.pending = -1;
-  }
+  uiScreensTick(now);
+
+  lv_timer_handler();
 
   bool wakeHeld = wakeHoldActive(wakeAt, now, wakeHoldMs(cfg.wakeMinutes));
   if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
@@ -285,18 +284,10 @@ void loop() {
     backlightSet(0);
   }
 
-  if (!displayAsleep && now - lastAnimMs >= ANIM_INTERVAL_MS) {
-    lastAnimMs = now;
-    if (isAnimationActive(state, cfg)) {
-      ui.animStep = nextAnimStep(ui.animStep, 8);
-    }
-  }
-
   bool stateChanged = evccClientVersion() != lastEvccVersion;
-  if (!displayAsleep && (stateChanged || now - lastRenderMs >= RENDER_INTERVAL_MS)) {
-    lastRenderMs = now;
+  if (stateChanged) {
     lastEvccVersion = evccClientVersion();
-    displayRender(state, ui, cfg);
+    uiScreensSetState(state, cfg);
   }
 
   delay(10);

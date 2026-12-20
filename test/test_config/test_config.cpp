@@ -61,6 +61,13 @@ static void test_parse_wake_minutes_rejects_non_numeric() {
   TEST_ASSERT_EQUAL_UINT16(42, minutes);  // unchanged on rejection
 }
 
+static void test_default_mode_labels_are_german() {
+  Config cfg;
+  TEST_ASSERT_EQUAL_STRING("Aus", cfg.label[MODE_OFF].c_str());
+  TEST_ASSERT_EQUAL_STRING("Smart", cfg.label[MODE_SMART].c_str());
+  TEST_ASSERT_EQUAL_STRING("Schnell", cfg.label[MODE_NOW].c_str());
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_normalize_adds_scheme);
@@ -72,5 +79,6 @@ int main(int argc, char **argv) {
   RUN_TEST(test_parse_wake_minutes_accepts_in_range);
   RUN_TEST(test_parse_wake_minutes_rejects_out_of_range);
   RUN_TEST(test_parse_wake_minutes_rejects_non_numeric);
+  RUN_TEST(test_default_mode_labels_are_german);
   return UNITY_END();
 }

@@ -13,6 +13,8 @@ SemaphoreHandle_t g_lock;
 EvccState g_state;
 volatile uint32_t g_version = 0;
 volatile int g_pendingMode = -1;
+volatile int g_pendingLimit = -1;
+volatile bool g_pendingLimitSocKnown = true;
 String g_authCookie;
 
 String url(const char *path) { return String(g_cfg.evccUrl.c_str()) + path; }
@@ -67,6 +69,8 @@ void buildStateFilter(JsonDocument &filter) {
     root["batteryPower"] = true;
     root["battery"]["soc"] = true;
     root["battery"]["power"] = true;
+    root["homePower"] = true;
+    root["gridPower"] = true;
     JsonObject lp = root["loadpoints"].add<JsonObject>();
     lp["chargePower"] = true;
     lp["charging"] = true;
@@ -74,6 +78,13 @@ void buildStateFilter(JsonDocument &filter) {
     lp["mode"] = true;
     lp["phasesActive"] = true;
     lp["vehicleSoc"] = true;
+    lp["vehicleTitle"] = true;
+    lp["limitSoc"] = true;
+    lp["limitEnergy"] = true;
+    lp["effectivePlanSoc"] = true;
+    lp["planEnergy"] = true;
+    lp["effectivePlanTime"] = true;
+    lp["planTime"] = true;
   }
 }
 
@@ -153,12 +164,38 @@ bool postMode(int mode) {
   return false;
 }
 
+// Sends the POST for a SoC/energy limit change; retries once after logging in on a 401.
+bool postLimit(int value, bool socKnown) {
+  std::string path = limitRequestPath(g_cfg, value, socKnown);
+  if (path.empty()) return false;
+
+  for (int attempt = 0; attempt < 2; attempt++) {
+    HTTPClient http;
+    http.setTimeout(3000);
+    if (!http.begin(url(path.c_str()))) return false;
+    http.useHTTP10(true);
+    addAuth(http);
+    int code = http.POST("");
+    http.end();
+
+    if (code == 200) return true;
+    if (code == 401 && attempt == 0 && g_cfg.evccToken.empty() && login()) continue;
+    return false;
+  }
+  return false;
+}
+
 void task(void *) {
   for (;;) {
     int mode = g_pendingMode;
     if (mode >= 0) {
       g_pendingMode = -1;
       postMode(mode);
+    }
+    int limit = g_pendingLimit;
+    if (limit >= 0) {
+      g_pendingLimit = -1;
+      postLimit(limit, g_pendingLimitSocKnown);
     }
     poll();
     vTaskDelay(pdMS_TO_TICKS(g_cfg.pollMs));
@@ -183,3 +220,8 @@ EvccState evccClientGet() {
 uint32_t evccClientVersion() { return g_version; }
 
 void evccClientSetMode(int mode) { g_pendingMode = mode; }
+
+void evccClientSetLimit(int value, bool socKnown) {
+  g_pendingLimitSocKnown = socKnown;
+  g_pendingLimit = value;
+}

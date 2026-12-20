@@ -19,3 +19,7 @@ uint32_t evccClientVersion();
 // Queues a POST /api/loadpoints/<n>/mode/<name> for the background task to send on its
 // next iteration (it re-polls immediately afterwards).
 void evccClientSetMode(int mode);
+
+// Queues a POST /api/loadpoints/<n>/limitsoc|limitenergy/<value> for the background task
+// to send on its next iteration (it re-polls immediately afterwards).
+void evccClientSetLimit(int value, bool socKnown);
