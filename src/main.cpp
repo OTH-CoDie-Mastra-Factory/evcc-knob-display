@@ -181,6 +181,29 @@ void setup() {
   // from secrets.h (if present) happens on the next boot, like a fresh device.
   g_configured = !factoryReset && settingsStoreBoot(cfg);
 
+  // Starts the network stack; opening the web server's socket before this aborts.
+  WiFi.mode(WIFI_STA);
+  // Mains-powered: modem sleep only adds latency and dropped connections.
+  WiFi.setSleep(false);
+  WiFi.onEvent(
+      [](WiFiEvent_t, WiFiEventInfo_t info) {
+        Serial.printf("WiFi: disconnected, reason %d, rssi %d\n",
+                      (int)info.wifi_sta_disconnected.reason, (int)info.wifi_sta_disconnected.rssi);
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  // Join the strongest mesh point; the default fast scan takes the first one it finds.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.onEvent(
+      [](WiFiEvent_t, WiFiEventInfo_t info) {
+#if defined(BOARD_ELECROW_2P1)
+        // At full transmit power this board stays joined but stalls for seconds and loses
+        // packets (measured on hardware); 11 dBm is reliable. Reapplied on every join.
+        WiFi.setTxPower(WIFI_POWER_11dBm);
+#endif
+        Serial.printf("WiFi: joined channel %d, tx power %d (x0.25 dBm)\n",
+                      (int)info.wifi_sta_connected.channel, (int)WiFi.getTxPower());
+      },
+      ARDUINO_EVENT_WIFI_STA_CONNECTED);
   webServerBegin(cfg);
 
   if (!g_configured) {
@@ -274,7 +297,7 @@ void loop() {
     }
   }
 
-  uiScreensTick(now);
+  uiScreensTick();
 
   lv_timer_handler();
 

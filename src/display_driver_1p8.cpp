@@ -67,6 +67,9 @@ void displayBegin(const Config &) {
   touchCst8xxBegin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, TOUCH_ADDR);
 
   lv_init();
+  // LVGL 9 has no compile-time tick source; without this its clock stays at 0 and it
+  // never redraws or polls touch.
+  lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lvDisplay = lv_display_create(SCREEN_W, SCREEN_H);
   size_t bufPixels = (size_t)SCREEN_W * 40;
   drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
