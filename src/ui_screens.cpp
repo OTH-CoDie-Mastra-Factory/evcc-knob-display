@@ -17,6 +17,27 @@ constexpr int RING_TICKS = 16;
 constexpr uint32_t MODE_IDLE_MS = 3000;
 constexpr uint32_t LIMIT_IDLE_MS = 3000;
 
+// Home screen vertical stack: name -> center value -> sub label -> mode chip.
+constexpr int HOME_NAME_H = 17;
+constexpr int HOME_GAP1 = 4;
+constexpr int HOME_CENTER_H = 56;
+constexpr int HOME_GAP2 = 4;
+constexpr int HOME_SUB_H = 34;
+constexpr int HOME_GAP3 = 8;
+constexpr int HOME_CHIP_H = 26;
+
+// Energy flow vertical stack: headline -> "Sonne" word -> flow rows -> caption.
+constexpr int ENERGY_HEAD_H = 33;
+constexpr int ENERGY_ROW_H = 24;
+constexpr int ENERGY_ROW_GAP = 3;
+constexpr int ENERGY_ROW_COUNT = 4;
+
+// Plan screen vertical stack: departure title -> target -> time window.
+constexpr int PLAN_TITLE_H = 24;
+constexpr int PLAN_GAP1 = 6;
+constexpr int PLAN_TARGET_H = 34;
+constexpr int PLAN_GAP2 = 4;
+
 // Aus=grey, Smart=green, Schnell=orange (Min+Solar/Smart max dropped: current evcc
 // only exposes off/smart/now -- see plan Phase 1).
 const uint32_t MODE_COLORS[MODE_COUNT] = {0x6b7280, 0x35c46a, 0xff8a3a};
@@ -233,17 +254,20 @@ lv_obj_t *buildHome() {
   homeCenterLbl = lv_label_create(s);
   lv_obj_set_style_text_font(homeCenterLbl, &lv_font_montserrat_48, 0);
   lv_obj_set_style_text_align(homeCenterLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(homeCenterLbl, LV_ALIGN_TOP_MID, 0, sz * 2 / 10 + 21);
+  lv_obj_align(homeCenterLbl, LV_ALIGN_TOP_MID, 0, sz * 2 / 10 + HOME_NAME_H + HOME_GAP1);
 
   homeSubLbl = lv_label_create(s);
   lv_obj_set_style_text_font(homeSubLbl, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(homeSubLbl, lv_color_hex(0xb7c0c8), 0);
   lv_obj_set_style_text_align(homeSubLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(homeSubLbl, LV_ALIGN_TOP_MID, 0, sz * 2 / 10 + 21 + 56 + 4);
+  lv_obj_align(homeSubLbl, LV_ALIGN_TOP_MID, 0,
+               sz * 2 / 10 + HOME_NAME_H + HOME_GAP1 + HOME_CENTER_H + HOME_GAP2);
 
   homeModeChip = lv_button_create(s);
-  lv_obj_set_size(homeModeChip, sz * 2 / 5, 26);
-  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, sz * 2 / 10 + 21 + 56 + 4 + 34 + 8);
+  lv_obj_set_size(homeModeChip, sz * 2 / 5, HOME_CHIP_H);
+  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0,
+               sz * 2 / 10 + HOME_NAME_H + HOME_GAP1 + HOME_CENTER_H + HOME_GAP2 + HOME_SUB_H +
+                   HOME_GAP3);
   lv_obj_set_style_radius(homeModeChip, LV_RADIUS_CIRCLE, 0);
   homeModeLbl = lv_label_create(homeModeChip);
   lv_obj_set_style_text_font(homeModeLbl, &lv_font_montserrat_14, 0);
@@ -505,11 +529,12 @@ lv_obj_t *buildEnergy() {
   lv_obj_set_style_text_color(word, lv_color_hex(0x9aa5ae), 0);
   lv_obj_set_width(word, sz / 2);
   lv_obj_set_style_text_align(word, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(word, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + 33 + 3);
+  lv_obj_align(word, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + ENERGY_HEAD_H + ENERGY_ROW_GAP);
 
   lv_obj_t *col = lv_obj_create(s);
   lv_obj_remove_style_all(col);
-  lv_obj_set_size(col, sz / 2, 4 * 24 + 3 * 3);
+  lv_obj_set_size(col, sz / 2,
+                   ENERGY_ROW_COUNT * ENERGY_ROW_H + (ENERGY_ROW_COUNT - 1) * ENERGY_ROW_GAP);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_center(col);
@@ -596,13 +621,14 @@ lv_obj_t *buildPlan() {
   lv_obj_set_width(planTargetLbl, sz / 2);
   lv_label_set_long_mode(planTargetLbl, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(planTargetLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(planTargetLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + 24 + 6);
+  lv_obj_align(planTargetLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + PLAN_TITLE_H + PLAN_GAP1);
 
   planWindowLbl = lv_label_create(s);
   lv_obj_set_style_text_font(planWindowLbl, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(planWindowLbl, lv_color_hex(0x9aa5ae), 0);
   lv_obj_set_style_text_align(planWindowLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(planWindowLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + 24 + 6 + 34 + 4);
+  lv_obj_align(planWindowLbl, LV_ALIGN_TOP_MID, 0,
+               sz * 3 / 10 + PLAN_TITLE_H + PLAN_GAP1 + PLAN_TARGET_H + PLAN_GAP2);
 
   return s;
 }
