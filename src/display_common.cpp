@@ -10,8 +10,8 @@ namespace {
 
 lv_obj_t *buildMessageScreen(const char *line1, const char *line2) {
   lv_obj_t *scr = lv_obj_create(nullptr);
-  lv_obj_set_style_bg_color(scr, lv_color_hex(0x0a0d10), 0);
-  lv_obj_set_style_text_color(scr, lv_color_hex(0xf0f0f0), 0);
+  lv_obj_set_style_bg_color(scr, lv_color_hex(0x020318), 0);
+  lv_obj_set_style_text_color(scr, lv_color_hex(0xffffff), 0);
   lv_obj_set_style_border_width(scr, 0, 0);
 
   lv_obj_t *l1 = lv_label_create(scr);
@@ -23,7 +23,7 @@ lv_obj_t *buildMessageScreen(const char *line1, const char *line2) {
   lv_obj_t *l2 = lv_label_create(scr);
   lv_label_set_text(l2, line2);
   lv_obj_set_style_text_font(l2, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(l2, lv_color_hex(0xb7c0c8), 0);
+  lv_obj_set_style_text_color(l2, lv_color_hex(0x93949e), 0);
   lv_obj_set_style_text_align(l2, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(l2, LV_ALIGN_CENTER, 0, 20);
 

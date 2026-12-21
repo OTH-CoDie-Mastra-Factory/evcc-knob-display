@@ -6,13 +6,16 @@ Firmware for round ESP32-S3 rotary knob + touch displays, showing and controllin
 
 **Status:** implements the full target design in
 [`docs/specs/evcc-knob-remote.md`](docs/specs/evcc-knob-remote.md) — five screens (Home / Mode
-picker / SoC limit editor / Energy flow / Plan) built on LVGL 9, shared across two round
-knob+touch boards (2.1" and 1.8"). Connects to WiFi, polls evcc directly over its REST API (no
-Home Assistant), and mirrors every knob action (rotate / short press / long press) with touch.
+picker / SoC limit editor / Energy flow / Plan) plus a loadpoint picker, built on LVGL 9 and
+controlled as in [andig/evcc-knob](https://github.com/andig/evcc-knob) (swipe between pages, press
+on Home for the limit, long press to switch loadpoint), shared across two round knob+touch boards
+(2.1" and 1.8"). Connects to WiFi, polls evcc directly over its REST API (no Home Assistant), and
+mirrors every knob action (rotate / short press / long press) with touch.
 On-device text is German, matching evcc's own terminology. A small LAN-only web server lets
 another device (e.g. a motion sensor) wake the display with `GET/POST /wake`, and a settings
 page at `/` lets you change how long the display stays awake after a wake (default 10 minutes,
-persisted across reboots). A fresh (or reset) device, or one that can't reach its stored WiFi,
+persisted across reboots). Without a wake, the display turns off after 10 minutes without knob or
+touch input. A fresh (or reset) device, or one that can't reach its stored WiFi,
 opens its own setup WiFi network with a captive portal for entering WiFi/evcc settings from a
 phone (see "Setup mode" below).
 
@@ -33,17 +36,16 @@ Two round knob+touch boards share this firmware, each with its own PlatformIO en
   ST7701 RGB panel, CST8xx capacitive touch, quadrature rotary encoder + push button (the push
   button is wired through a PCF8574 I2C I/O expander, shared with touch/LCD reset/power
   control — see `src/board_io.h`).
-- **ESP32-S3 1.8" Knob Display** (`esp32s3-knob-1p8`) — 360x360 round ST77916 QSPI panel, CST8xx
-  capacitive touch. This board has **no physical push button**, only clockwise/counter-clockwise
-  rotation pulses; touch is the only way to press/confirm, and factory reset (which needs a
-  held button) has no equivalent on this board — flagged as an open risk, see the manual device
-  checklist below.
+- **Waveshare ESP32-S3-Knob-Touch-LCD-1.8** (`esp32s3-knob-1p8`) — 360x360 round ST77916 QSPI
+  panel, CST816 capacitive touch. This board has **no physical push button**, only
+  clockwise/counter-clockwise rotation pulses; every press action has a touch equivalent (tap,
+  long press), and factory reset (which needs a held button) has no equivalent on this board.
 
-Pin assignments for both boards were sourced from vendor reference designs, not confirmed
-against physically measured hardware — treat `src/display_driver_2p1.cpp`,
-`src/display_driver_1p8.cpp`, `src/board_io.*`, and `src/knob.cpp` as "needs hardware
-verification" until checked against real boards (search those files for
-`NEEDS HARDWARE VERIFICATION`).
+The 2.1" board is tested on hardware (panel colours, timing and knob as in Elecrow's own example).
+The 1.8" driver follows the community's verified references for that board (panel init from
+[teetotum-rs/firmware](https://github.com/teetotum-rs/firmware), Apache-2.0, in
+`src/panel_st77916_knob18.h`) but has not run on a unit of ours yet. Its USB-C socket sits behind
+a hub: if flashing reports "This chip is ESP32, not ESP32-S3", turn the plug over.
 
 The 1.28" CrowPanel board (GC9A01/LovyanGFX) that this firmware originally supported has been
 dropped entirely, per [D-008](https://github.com/OTH-CoDie-Mastra-Factory/evcc-knob-display-concept/blob/main/DECISIONS.md).

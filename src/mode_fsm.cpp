@@ -1,5 +1,7 @@
 #include "mode_fsm.h"
 
+#include <algorithm>
+
 #include <cmath>
 
 int nextMode(int from, int dir, const Config &cfg) {
@@ -33,15 +35,14 @@ bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold) {
 
 Screen homeScreenFor(bool pressed, uint32_t pressDurationMs) {
   if (!pressed) return SCREEN_MODE;
-  return pressDurationMs >= 1000 ? SCREEN_LIMIT : SCREEN_ENERGY;
+  return pressDurationMs >= 1000 ? SCREEN_LOADPOINT : SCREEN_LIMIT;
 }
 
-Screen cycleNext(Screen current) {
-  switch (current) {
-    case SCREEN_ENERGY: return SCREEN_PLAN;
-    case SCREEN_PLAN: return SCREEN_HOME;
-    default: return SCREEN_ENERGY;
-  }
+Screen pageAfterSwipe(Screen current, int dir) {
+  const Screen pages[] = {SCREEN_HOME, SCREEN_ENERGY, SCREEN_PLAN};
+  for (int i = 0; i < 3; i++)
+    if (pages[i] == current) return pages[std::min(std::max(i + (dir > 0 ? 1 : -1), 0), 2)];
+  return current;
 }
 
 int nextLimitValue(int from, int dir, bool socKnown) {

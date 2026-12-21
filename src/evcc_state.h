@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 struct EvccState {
   bool valid = false;               // last poll succeeded
@@ -28,6 +29,9 @@ struct EvccState {
   float homeW = NAN;                // house consumption power (evcc homePower)
   float gridW = NAN;                // grid import power, positive = import (evcc gridPower)
   std::string vehicleName;          // empty = "Auto" fallback per spec
+  std::string lpTitle;              // loadpoint title, e.g. "Carport"
+  std::vector<std::string> lpTitles; // titles of all loadpoints, for the loadpoint picker
+  int loadpoint = 0;                // 1-based loadpoint this state describes
   std::string departure;            // "HH:MM" target finish time, empty = no plan
   std::string planWindow;           // "HH:MM-HH:MM" cheapest charge window, empty = no plan
   bool hasPlan = false;

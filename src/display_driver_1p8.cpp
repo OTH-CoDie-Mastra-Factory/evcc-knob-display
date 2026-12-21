@@ -1,17 +1,14 @@
-// LVGL display + touch bring-up for the ESP32-S3 1.8" Knob Display (ST77916 QSPI panel,
-//360x360). Pin assignments match the Waveshare ESP32-S3-Knob-Touch-LCD-1.8 reference
-// design, the closest confirmed match for "ESP32-S3 1.8" Knob Display" at plan time.
-//
-// NEEDS HARDWARE VERIFICATION: multiple vendors ship a board under this name with
-// different pinouts (see docs/specs/evcc-knob-remote.md open question). Confirm against
-// the actual purchased unit in Phase 7's device checklist before relying on this file;
-// the pins below, the touch controller address, and the backlight sense are all copied
-// from the Waveshare board's published pinout, not measured on real hardware.
+// LVGL display + touch bring-up for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8 (ST77916 QSPI
+// panel, 360x360, CST816 touch). Pins, panel init, mount and touch mirroring follow the
+// community's verified references for this board: teetotum-rs/firmware (docs/hardware),
+// xon94010/WiimKnob and IngoDuesentrieb/esp32-s3-knob-hardware-explorer. Not yet run here on
+// a unit of our own.
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <lvgl.h>
 
 #include "display.h"
+#include "panel_st77916_knob18.h"
 #include "touch_cst8xx.h"
 
 namespace {
@@ -31,6 +28,7 @@ constexpr uint8_t PIN_BACKLIGHT = 47;
 constexpr uint8_t PIN_TOUCH_SDA = 11;
 constexpr uint8_t PIN_TOUCH_SCL = 12;
 constexpr uint8_t TOUCH_ADDR = 0x15;
+constexpr uint8_t PIN_TOUCH_RST = 10;
 
 Arduino_DataBus *bus = nullptr;
 Arduino_GFX *gfx = nullptr;
@@ -48,8 +46,10 @@ void lvglFlushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *pxMap) {
 void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
   TouchPoint pt = touchCst8xxRead();
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-  data->point.x = pt.x;
-  data->point.y = pt.y;
+  // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
+  // in its own frame, so touch gets the same mirroring as the pixels.
+  data->point.x = SCREEN_W - 1 - pt.x;
+  data->point.y = SCREEN_H - 1 - pt.y;
 }
 
 }  // namespace
@@ -60,11 +60,14 @@ void displayBegin(const Config &) {
 
   bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2,
                                PIN_LCD_D3);
-  gfx = new Arduino_ST77916(bus, PIN_LCD_RST, 0 /* rotation */, false /* IPS */, SCREEN_W,
-                             SCREEN_H);
-  gfx->begin();
+  // Rotation 2 = MADCTL 0xC0 (the panel is mounted upside down); ips = true keeps inversion
+  // on, as the factory does after its table.
+  gfx = new Arduino_ST77916(bus, PIN_LCD_RST, 2 /* rotation */, true /* IPS */, SCREEN_W,
+                             SCREEN_H, 0, 0, 0, 0, st77916_knob18_init_operations,
+                             sizeof(st77916_knob18_init_operations));
+  gfx->begin(80000000);  // 80 MHz QSPI, verified on this panel by WiimKnob and teetotum
 
-  touchCst8xxBegin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, TOUCH_ADDR);
+  touchCst8xxBegin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, TOUCH_ADDR, PIN_TOUCH_RST);
 
   lv_init();
   // LVGL 9 has no compile-time tick source; without this its clock stays at 0 and it

@@ -32,15 +32,16 @@ bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold = 
 
 // -- Screen navigation (evcc-knob-remote spec) --------------------------------------
 
-enum Screen { SCREEN_ENERGY = 0, SCREEN_HOME, SCREEN_MODE, SCREEN_LIMIT, SCREEN_PLAN };
+enum Screen { SCREEN_ENERGY = 0, SCREEN_HOME, SCREEN_MODE, SCREEN_LIMIT, SCREEN_PLAN, SCREEN_LOADPOINT };
 
-// Where a Home-screen press/tap lands. `pressed` false means "no press happened" (e.g. the
-// knob was only rotated, which opens the Mode picker at the call site instead).
-// press < 1000ms -> Energy flow; press >= 1000ms -> SoC limit editor.
+// Where a Home-screen knob press lands (as in andig/evcc-knob). `pressed` false means "no
+// press happened" (the knob was only rotated, which opens the Mode picker).
+// press < 1000ms -> SoC limit editor; press >= 1000ms -> loadpoint picker.
 Screen homeScreenFor(bool pressed, uint32_t pressDurationMs);
 
-// Energy flow -> Plan -> Home -> Energy flow cycle, advanced by press or tap.
-Screen cycleNext(Screen current);
+// Swiping between the pages Home -> Energy flow -> Plan, stopping at both ends. dir +1 = next
+// page (swipe left), -1 = previous (swipe right). Other screens don't swipe: returned unchanged.
+Screen pageAfterSwipe(Screen current, int dir);
 
 // Clamp+step for the SoC/limit editor: steps by 5, clamped to 0-100 (percent) or 0-60 (kWh).
 int nextLimitValue(int from, int dir, bool socKnown);

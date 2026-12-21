@@ -91,13 +91,13 @@ static void test_animation_inactive_when_home_battery_hidden() {
 }
 
 static void test_home_screen_for_short_press_is_energy() {
-  TEST_ASSERT_EQUAL(SCREEN_ENERGY, homeScreenFor(true, 0));
-  TEST_ASSERT_EQUAL(SCREEN_ENERGY, homeScreenFor(true, 999));
+  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 0));
+  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 999));
 }
 
 static void test_home_screen_for_long_press_is_limit() {
-  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 1000));
-  TEST_ASSERT_EQUAL(SCREEN_LIMIT, homeScreenFor(true, 5000));
+  TEST_ASSERT_EQUAL(SCREEN_LOADPOINT, homeScreenFor(true, 1000));
+  TEST_ASSERT_EQUAL(SCREEN_LOADPOINT, homeScreenFor(true, 5000));
 }
 
 static void test_home_screen_for_no_press_is_mode() {
@@ -105,9 +105,14 @@ static void test_home_screen_for_no_press_is_mode() {
 }
 
 static void test_cycle_next_energy_plan_home() {
-  TEST_ASSERT_EQUAL(SCREEN_PLAN, cycleNext(SCREEN_ENERGY));
-  TEST_ASSERT_EQUAL(SCREEN_HOME, cycleNext(SCREEN_PLAN));
-  TEST_ASSERT_EQUAL(SCREEN_ENERGY, cycleNext(SCREEN_HOME));
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, pageAfterSwipe(SCREEN_HOME, 1));
+  TEST_ASSERT_EQUAL(SCREEN_PLAN, pageAfterSwipe(SCREEN_ENERGY, 1));
+  TEST_ASSERT_EQUAL(SCREEN_PLAN, pageAfterSwipe(SCREEN_PLAN, 1));   // no wrap at the ends
+  TEST_ASSERT_EQUAL(SCREEN_HOME, pageAfterSwipe(SCREEN_HOME, -1));
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, pageAfterSwipe(SCREEN_PLAN, -1));
+  TEST_ASSERT_EQUAL(SCREEN_HOME, pageAfterSwipe(SCREEN_ENERGY, -1));
+  TEST_ASSERT_EQUAL(SCREEN_MODE, pageAfterSwipe(SCREEN_MODE, 1));
+  TEST_ASSERT_EQUAL(SCREEN_LIMIT, pageAfterSwipe(SCREEN_LIMIT, -1));
 }
 
 static void test_next_limit_value_steps_by_five() {

@@ -2,7 +2,8 @@
 // panels, PSRAM available on both target boards). Mirrors the settings used by the
 // browser prototype (see evcc-knob-display-concept/prototypes/_shell/lv_conf.h, D-001)
 // but trimmed to what the firmware actually needs: no SDL driver, no demos/examples,
-// and only the Montserrat sizes the UI uses (14/20/28/48).
+// and only the built-in Montserrat sizes the setup screens use (14/20); the main UI uses the
+// generated fonts in src/fonts/.
 //
 // Anything not set here falls back to LVGL's own defaults via lv_conf_internal.h.
 #ifndef LV_CONF_H
@@ -44,8 +45,6 @@
 
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_20 1
-#define LV_FONT_MONTSERRAT_28 1
-#define LV_FONT_MONTSERRAT_48 1
 #define LV_FONT_DEFAULT &lv_font_montserrat_14
 
 #define LV_USE_ARC 1

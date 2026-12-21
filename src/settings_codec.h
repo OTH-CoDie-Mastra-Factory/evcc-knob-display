@@ -12,7 +12,8 @@
 
 // Bump when the key set or encoding changes in a way that is not forward-compatible
 // (i.e. an older decodeConfig could no longer make sense of the new data).
-constexpr uint16_t SETTINGS_FORMAT_VERSION = 1;
+// v2: display timeout default 120 s -> 600 s; v1 records still holding 120 s are upgraded.
+constexpr uint16_t SETTINGS_FORMAT_VERSION = 2;
 
 // Abstract key/value store. Implemented by a map for tests, and by Preferences on-device.
 class SettingsKV {

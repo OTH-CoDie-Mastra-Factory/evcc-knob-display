@@ -72,6 +72,9 @@ void decodeConfig(Config &cfg, const SettingsKV &kv) {
     cfg.label[i] = kv.getString(K_LABEL[i], cfg.label[i]);
     cfg.modeApi[i] = kv.getString(K_MODE_API[i], cfg.modeApi[i]);
   }
+  // v1 stored the old 120 s default as a value; treat it as "default" and move it to the new
+  // one. Any other timeout was chosen on purpose and stays.
+  if (kv.hasKey(K_VERSION) && kv.getUInt(K_VERSION, 0) < 2 && cfg.timeoutS == 120) cfg.timeoutS = 600;
 }
 
 bool hasStoredSettings(const SettingsKV &kv) { return kv.hasKey(K_VERSION); }

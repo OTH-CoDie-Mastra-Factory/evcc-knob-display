@@ -166,6 +166,9 @@ void setup() {
   Serial.begin(115200);
   delay(500);
   Serial.println("evcc-knob-display: boot");
+  // Plan times from evcc are UTC; shown in Central European time, as in andig/evcc-knob.
+  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+  tzset();
 
   displayBegin(cfg);
 
@@ -297,6 +300,12 @@ void loop() {
     }
   }
 
+  // Touch counts as activity too: LVGL tracks the last input on any input device.
+  if (lv_display_get_inactive_time(nullptr) < 50) {
+    lastActivity = now;
+    if (displayAsleep) wakeDisplay(now);
+  }
+
   uiScreensTick();
 
   lv_timer_handler();
@@ -305,6 +314,13 @@ void loop() {
   if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
     displayAsleep = true;
     backlightSet(0);
+  }
+
+  int loadpoint;
+  if (uiScreensTakeLoadpointChange(loadpoint)) {
+    cfg.loadpoint = (uint8_t)loadpoint;
+    settingsStoreSave(cfg);
+    evccClientSetLoadpoint(loadpoint);
   }
 
   bool stateChanged = evccClientVersion() != lastEvccVersion;

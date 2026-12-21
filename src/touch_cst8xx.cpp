@@ -7,9 +7,16 @@ namespace {
 uint8_t g_addr = 0x15;
 }  // namespace
 
-void touchCst8xxBegin(uint8_t sda, uint8_t scl, uint8_t addr) {
+void touchCst8xxBegin(uint8_t sda, uint8_t scl, uint8_t addr, int rst) {
   g_addr = addr;
   Wire.begin(sda, scl);
+  if (rst >= 0) {
+    pinMode(rst, OUTPUT);
+    digitalWrite(rst, LOW);
+    delay(60);
+    digitalWrite(rst, HIGH);
+    delay(60);
+  }
 }
 
 TouchPoint touchCst8xxRead() {

@@ -23,3 +23,6 @@ void evccClientSetMode(int mode);
 // Queues a POST /api/loadpoints/<n>/limitsoc|limitenergy/<value> for the background task
 // to send on its next iteration (it re-polls immediately afterwards).
 void evccClientSetLimit(int value, bool socKnown);
+
+// Switches the polled/controlled loadpoint (1-based) without a restart.
+void evccClientSetLoadpoint(int loadpoint);

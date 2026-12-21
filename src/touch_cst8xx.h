@@ -17,8 +17,9 @@ struct TouchPoint {
   int16_t y = 0;
 };
 
-// addr is the controller's I2C address (0x15 for CST816/CST816D/CST826).
-void touchCst8xxBegin(uint8_t sda, uint8_t scl, uint8_t addr);
+// addr is the controller's I2C address (0x15 for CST816/CST816D/CST826). rst, when given, is the
+// controller's reset line, pulsed low before use.
+void touchCst8xxBegin(uint8_t sda, uint8_t scl, uint8_t addr, int rst = -1);
 
 // Polls the controller over I2C and returns the current single-touch point. pressed is
 // false when no finger is on the panel.

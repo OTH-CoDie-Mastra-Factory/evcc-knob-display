@@ -1,13 +1,12 @@
 // Rotary encoder + knob-button driver. Pin assignments and encoder electrical behaviour
 // differ per board (selected by BOARD_ELECROW_2P1 / BOARD_ESP32S3_1P8 build flags):
 //
-// - ELECROW CrowPanel 2.1" Rotary: true quadrature encoder (A=GPIO4, B=GPIO42) plus a
-//   push-button wired through the panel's PCF8574 I/O expander (see board_io.h).
-// - ESP32-S3 1.8" Knob Display: dual-pulse encoder (one pulse per detent on a dedicated
-//   clockwise pin and a dedicated counter-clockwise pin, GPIO8/GPIO7) with NO physical
-//   push button on the purchased variant this was written against.
-//   NEEDS HARDWARE VERIFICATION: confirm against the actual purchased unit -- some
-//   vendors ship a 1.8" knob display with a press switch. Until confirmed,
+// - ELECROW CrowPanel 2.1" Rotary: quadrature encoder (A=GPIO42, B=GPIO4, polled as in
+//   Elecrow's example) plus a push-button wired through the panel's PCF8574 I/O expander
+//   (see board_io.h).
+// - Waveshare ESP32-S3-Knob-Touch-LCD-1.8: dual-pulse knob (one low pulse per detent on a
+//   clockwise line, GPIO8, and a counter-clockwise line, GPIO7; polled, see knob_decode.h) and
+//   no push button (confirmed by community pin maps: GPIO0 is the audio DAC enable). So
 //   knobTakePress()/knobButtonIsDown()/knobFactoryResetHeld() are no-ops on this board;
 //   every action reachable by a knob press is still reachable by touch (ui_screens.cpp),
 //   except factory reset, which currently has no non-button fallback -- see
