@@ -16,7 +16,7 @@ struct Config {
   std::string evccPass;              // evcc admin password, only needed if evcc requires login
   std::string evccToken;             // alternatively an evcc API key (Bearer), takes precedence
   uint16_t pollMs = 2000;
-  uint16_t timeoutS = 120;           // display timeout, 0 = never off
+  uint16_t timeoutS = 600;           // display timeout, 0 = never off
   uint16_t wakeMinutes = 10;         // minutes the display stays on after an explicit
                                      // wake (HTTP /wake or knob input while asleep)
   float maxKw = 22.0f;               // full scale of the charge ring

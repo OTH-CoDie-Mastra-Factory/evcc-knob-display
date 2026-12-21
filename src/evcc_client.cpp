@@ -15,6 +15,10 @@ volatile uint32_t g_version = 0;
 volatile int g_pendingMode = -1;
 volatile int g_pendingLimit = -1;
 volatile bool g_pendingLimitSocKnown = true;
+// Bumped on every write request: a poll that overlapped one may carry the old value.
+volatile uint32_t g_writeSeq = 0;
+volatile int g_pendingLoadpoint = -1;
+TaskHandle_t g_task = nullptr;
 String g_authCookie;
 
 String url(const char *path) { return String(g_cfg.evccUrl.c_str()) + path; }
@@ -81,6 +85,8 @@ void buildStateFilter(JsonDocument &filter) {
     lp["vehicleSoc"] = true;
     lp["vehicleTitle"] = true;
     lp["limitSoc"] = true;
+    lp["effectiveLimitSoc"] = true;
+    lp["title"] = true;
     lp["limitEnergy"] = true;
     lp["effectivePlanSoc"] = true;
     lp["planEnergy"] = true;
@@ -113,6 +119,7 @@ void poll() {
     return;
   }
 
+  uint32_t seqAtStart = g_writeSeq;
   HTTPClient http;
   http.setTimeout(3000);
   // The forecast is ~90% of evcc's state (60+ KB) and unused here; downloading it on every
@@ -147,6 +154,10 @@ void poll() {
     return;
   }
 
+  // A write was requested while this poll ran: its result may predate the write and would
+  // briefly undo the value the UI already shows. The next poll comes after the write.
+  if (g_writeSeq != seqAtStart || g_pendingMode >= 0 || g_pendingLimit >= 0 || g_pendingLoadpoint > 0)
+    return;
   publish(parseEvccState(doc, g_cfg));
 }
 
@@ -194,6 +205,11 @@ bool postLimit(int value, bool socKnown) {
 
 void task(void *) {
   for (;;) {
+    int lp = g_pendingLoadpoint;
+    if (lp > 0) {
+      g_pendingLoadpoint = -1;
+      g_cfg.loadpoint = (uint8_t)lp;
+    }
     int mode = g_pendingMode;
     if (mode >= 0) {
       g_pendingMode = -1;
@@ -205,7 +221,8 @@ void task(void *) {
       postLimit(limit, g_pendingLimitSocKnown);
     }
     poll();
-    vTaskDelay(pdMS_TO_TICKS(g_cfg.pollMs));
+    // Sleeps until the next poll, or until a write or loadpoint switch wakes it early.
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(g_cfg.pollMs));
   }
 }
 
@@ -214,7 +231,7 @@ void task(void *) {
 void evccClientBegin(const Config &cfg) {
   g_cfg = cfg;
   g_lock = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(task, "evcc", 8192, nullptr, 1, nullptr, 1);
+  xTaskCreatePinnedToCore(task, "evcc", 8192, nullptr, 1, &g_task, 1);
 }
 
 EvccState evccClientGet() {
@@ -226,9 +243,21 @@ EvccState evccClientGet() {
 
 uint32_t evccClientVersion() { return g_version; }
 
-void evccClientSetMode(int mode) { g_pendingMode = mode; }
+void evccClientSetMode(int mode) {
+  g_writeSeq++;
+  g_pendingMode = mode;
+  if (g_task) xTaskNotifyGive(g_task);
+}
 
 void evccClientSetLimit(int value, bool socKnown) {
+  g_writeSeq++;
   g_pendingLimitSocKnown = socKnown;
   g_pendingLimit = value;
+  if (g_task) xTaskNotifyGive(g_task);
+}
+
+void evccClientSetLoadpoint(int loadpoint) {
+  g_writeSeq++;
+  g_pendingLoadpoint = loadpoint;
+  if (g_task) xTaskNotifyGive(g_task);
 }

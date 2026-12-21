@@ -27,7 +27,10 @@ fleet view.
   - **ESP32-S3 1.8" Knob Display** (Waveshare ESP32-S3-Knob-Touch-LCD-1.8 class hardware) — 360×360,
     capacitive touch, WiFi 802.11 b/g/n + Bluetooth 5 (LE/Classic).
 - Five screens for one evcc loadpoint: **Home**, **Mode picker**, **SoC limit editor**, **Energy flow**,
-  **Plan** — the full [andig/evcc-knob](https://github.com/andig/evcc-knob) screen set (D-004).
+  **Plan** — the full [andig/evcc-knob](https://github.com/andig/evcc-knob) screen set (D-004) — plus
+  andig's **Loadpoint picker** to switch which loadpoint the device shows and controls.
+- Controls as in andig/evcc-knob: swipe between the pages Home, Energy flow and Plan; press on Home opens
+  the limit editor, a long press the loadpoint picker; press on Energy flow or Plan returns to Home.
 - Both the knob (rotate + press) and touch drive every screen identically (D-006): touch is not an
   additional feature, it mirrors what the knob does.
 - Reading evcc's state for this loadpoint (mode, connection/charging, SoC, limit, mode, phase count, PV/
@@ -44,8 +47,9 @@ fleet view.
 - Vehicle picker and RFID tag assignment: this hardware has no RFID reader and only one vehicle is
   configured per loadpoint (D-005).
 - WiFi setup mode, the settings page, and OTA updates: unchanged, as they are today (D-009).
-- Any multi-loadpoint or multi-chargepoint view: one device controls one loadpoint.
-- A literal swipe gesture on touch; see "Open questions".
+- Any multi-loadpoint or multi-chargepoint view: the device shows and controls one loadpoint at a time
+  (switchable in the loadpoint picker).
+- andig's always-charge modes (Smart 1×, Smart ∞): the mode picker keeps the configured modes.
 
 ## Target devices
 
@@ -65,31 +69,35 @@ reports SoC (some vehicles only report energy added, in kWh).
 
 | State | Home shows | Energy flow / Plan show |
 |---|---|---|
-| Not connected | "--", "Nicht verbunden", dim ring, mode chip visible | Energy flow unaffected (house/grid/battery still flow); Plan shows "Kein Plan" / "Auto zum Planen anschliessen" |
+| Not connected | "--", "Nicht verbunden", empty gauge, mode chip visible | Energy flow unaffected (house/grid/battery still flow); Plan shows "Kein Plan" / "Auto zum Planen anschließen" |
 | Connected, not charging | SoC % or "--" (if `!soc_known`), "Limit N %" or "Limit N kWh", mode chip | normal |
 | Charging | car's charge power ("X.X kW"), vehicle + SoC/limit line, mode chip | car row shows live draw |
-| evcc unreachable / error | "--", empty subtitle, mode chip hidden, dim ring, red "evcc unreachable" banner — no stale SoC/limit/mode is shown | Plan title/target shown at reduced opacity; ring segments at reduced opacity |
+| evcc unreachable / error | "--", mode chip hidden, empty gauge, "evcc nicht erreichbar" in place of the subtitle — no stale SoC/limit/mode is shown | Plan title/target shown at reduced opacity; ring segments at reduced opacity |
 | SoC unknown | "--" (no numeric SoC), "Limit N kWh" with vehicle name | normal, kWh-based limit |
 
 | Screen | Input | Result |
 |---|---|---|
-| Home | Rotate (either direction) | Open Mode picker, previewing the next/previous mode |
-| Home | Press, held < 1 s | Go to Energy flow |
-| Home | Press, held ≥ 1 s | Open SoC limit editor |
-| Home | Touch: tap the ring | Open SoC limit editor |
-| Home | Touch: tap the mode chip | Open Mode picker, previewing the current mode |
-| Home | Touch: tap elsewhere | Go to Energy flow |
-| Mode picker | Rotate | Change the previewed mode (wraps Aus→Smart→Min+Solar→Smart max→Schnell→Aus) |
-| Mode picker | Press, or 3 s idle | Confirm the previewed mode, write it to evcc, return to Home |
-| Mode picker | Touch: tap previous/next label | Same as rotating one step that direction |
-| Mode picker | Touch: tap the current (center) label | Same as pressing: confirm |
+| Home / Energy flow / Plan | Touch: swipe left / right | Next / previous page of Home → Energy flow → Plan, sliding in with the finger; nothing past the first or last page |
+| Any screen | Touch: swipe up / down, or left / right outside the three pages | Nothing (a swipe never counts as a tap) |
+| Home | Rotate (either direction) | Open Mode picker at the current mode and move one entry that way |
+| Home | Press, held < 1 s / touch: tap | Open SoC limit editor |
+| Home | Press, held ≥ 1 s / touch: long press | Open Loadpoint picker |
+| Home | Touch: tap the mode chip | Open Mode picker at the current mode |
+| Mode picker | Rotate | Move one entry; stops at the first/last mode (no wrap) |
+| Mode picker | Press | Take the chosen mode, write it to evcc (nothing if unchanged), return to Home |
+| Mode picker | 3 s idle | Close without changing the mode, return to Home |
+| Mode picker | Touch: tap above / below the centre row | Same as rotating one step up / down |
+| Mode picker | Touch: tap the centre row | Same as pressing |
+| Loadpoint picker | Rotate / tap above or below | Move one entry |
+| Loadpoint picker | Press or tap the centre row | Switch to the chosen loadpoint (saved across reboots); the picker shows only it until its first data is in (at most 10 s), then Home. The current loadpoint returns to Home unchanged |
+| Loadpoint picker | 3 s idle | Close without switching, return to Home |
 | SoC limit editor | Rotate | Change the previewed limit by 5 % (or 5 kWh if `!soc_known`), clamped to 0–100 % / 0–60 kWh |
-| SoC limit editor | Press, release, or 3 s idle | Confirm the previewed limit, write it to evcc, return to Home |
-| Energy flow | Press / tap anywhere | Go to Plan |
-| Plan | Press / tap anywhere | Go to Home |
+| SoC limit editor | Press / tap | Write the previewed limit to evcc (nothing if unchanged), return to Home |
+| SoC limit editor | 3 s idle | Close without writing, return to Home |
+| Energy flow / Plan | Press / tap | Go to Home |
 
 Energy flow is the first screen shown after boot/reconnect (not Home), so the person sees live power flow
-immediately; Home remains reachable via the cycle above.
+immediately; Home is one swipe or press away.
 
 ## Screens
 
@@ -98,128 +106,177 @@ immediately; Home remains reachable via the cycle above.
 > (`prototypes/1/ui_app.c`, v10) and its behaviour is testable live at the prototype link above. Missing:
 > `specs/1/img/home.png`, `mode.png`, `limit.png`, `energy.png`, `plan.png`.
 
+### Look
+
+Colours, fonts and ring geometry follow [andig/evcc-knob](https://github.com/andig/evcc-knob)'s design
+for a 240 px dial, scaled to the panel (x2 on the 480 px 2.1", x1.5 on the 360 px 1.8"):
+
+- **Text** is only bright green (`#0FDE41`, highlighted values), white (`#FFFFFF`, primary) or grey
+  (`#93949E` secondary, `#6F7080` placeholders such as "--"). No other text colours.
+- **Rings** use bright green (`#0FDE41`), dark green (`#0B5C26`) and dark greys (`#2A2E40` unlit
+  segments, `#1C2030` arc track) on a `#020318` background. The energy flow ring also uses battery green
+  (`#0BA631`) and export yellow (`#FFCC00`), as evcc's energy bar; neither is used for text.
+- **Ring geometry:** outer edge 4 design px from the panel edge, 10 px wide. Home and the limit editor use
+  andig's 270° gauge, open at the bottom (empty at 7:30, full at 4:30), with rounded ends; the pickers
+  split that gauge into one rounded segment per entry; energy flow and plan rings have square ends.
+- **Panel (2.1"):** this ST7701 wiring has red and blue swapped, so the firmware passes the red and blue
+  pins to the RGB driver the other way round; timing as in Elecrow's own example for the board.
+- **Panel (1.8", Waveshare ESP32-S3-Knob-Touch-LCD-1.8):** the board's factory ST77916 init table
+  (published by teetotum-rs/firmware, Apache-2.0; the generic tables let the picture fade to black),
+  mounted upside down (MADCTL 0xC0, touch mirrored to match), inversion on, QSPI at 80 MHz.
+- **Knob:** one step per click on both boards. 2.1": quadrature, every change of line A. 1.8": one low
+  pulse per detent on GPIO8 (clockwise) or GPIO7 (counter-clockwise), sampled every 1 ms and debounced.
+  The 1.8" has no knob button, so every press action has its touch equivalent (tap, long press).
+- **Fonts:** Montserrat, generated by `tools/mkfonts.sh`. Large values use the design's number sizes:
+  charge power or SoC 52 px, limit 60 px, departure time 48 px, solar power 36 px (design pixels).
+- Text positions are the design's baselines.
+
+### Page dots
+
+Home, Energy flow and Plan show three small dots at the bottom, inside the ring (on Home in the
+gauge's gap): the current page white, the others placeholder grey, in swipe order Home, Energy flow,
+Plan. Pickers and the limit editor have none.
+
 ### Home (`home`)
 
 **Purpose:** the default "glance" screen when returning from elsewhere: is the car connected, charging, at
 what SoC, towards what limit, in what mode.
 
-**Elements, top to bottom, centered as one block:**
-- Loadpoint name ("⌂ Garage" — a fixed, configured label, not evcc data as such).
-- Large headline: charge power ("X.X kW") while charging; SoC percentage ("N %") when connected and SoC is
-  known but not charging; "--" when not connected, SoC unknown, or on error.
-- Subtitle, two lines: vehicle name + current SoC ("🚗 Model Y - N %"), then "Limit N %" (or "Limit N kWh"
-  when SoC is unknown); "Nicht verbunden" alone when not connected; empty on error.
-- Mode chip: a pill showing the current mode name, coloured by mode (grey = Aus, green = the three Smart
-  variants, orange = Schnell); hidden on error.
-- Ring around all of the above: a 16-segment dashed ring, bright green lit up to the live SoC fraction
-  (dimmer green while not charging, brighter while charging), dark-grey for the rest; a small white hollow
-  dot marks the configured limit position on the ring. Dimmed to all-dark on error (no fill at all, since the
-  SoC shown then isn't trustworthy).
-- Error banner ("evcc unreachable", red), shown instead of the subtitle/chip only when `error` is set; no
-  other element claims to show a current value in that state.
+**Elements, top to bottom:**
+- Loadpoint title from evcc (small, grey).
+- Mode chip: a dark-green pill with the current mode name in green, for every mode; hidden on error.
+- Large value with a grey unit on the same baseline: charge power ("7.4" "kW") while charging; SoC
+  ("80" "%") when connected and SoC is known but not charging; "--" in placeholder grey when not
+  connected, SoC unknown, or on error.
+- Subtitle (white): vehicle name, plus " · N %" while charging; "Nicht verbunden" when not connected;
+  "evcc nicht erreichbar" on error.
+- Limit line (grey): "Limit N %" (or "Limit N kWh" when SoC is unknown). When the loadpoint itself has no
+  limit (`limitSoc` 0), evcc's effective limit (`effectiveLimitSoc`, e.g. the vehicle's) is shown.
+- A 270° gauge around all of the above: bright green up to the live SoC, dark grey track for the rest; a
+  small white hollow dot marks the limit on the gauge. Empty on error (no fill at all, since the SoC
+  shown then isn't trustworthy).
 
 ### Mode picker (`mode`)
 
 **Purpose:** change the loadpoint's charging mode.
 
 **Elements:**
-- Title "Modus" near the top.
-- The previewed mode name, large and centered, coloured by mode, prefixed with a charge-bolt icon; the
-  previous and next modes in the cycle shown small and grey directly above/below it (a one-item-visible
-  carousel, not a list of five rows). Mode names longer than 6 characters ("Min+Solar", "Smart max",
-  "Schnell") render a size smaller than short ones ("Aus", "Smart") so they don't run into the ring.
-- Same dashed ring as Home, shown dim/unfilled (decorative background, not a value here).
+- A vertical list as in andig/evcc-knob: the chosen mode large and green in the centre, its neighbours
+  small and grey 38 design px above and below; a name too wide for the ring stays small. Entries are
+  shown only between two small grey triangles, which point up/down when there is a mode in that direction.
+- Turning slides the list one row (200 ms): the incoming mode grows and turns green, the outgoing one
+  shrinks and turns grey.
+- The 270° gauge split into one segment per mode, the chosen one green.
 
-No change is written to evcc until the preview is confirmed (press, tap the center label, or 3 s idle);
-rotating or tapping prev/next only changes what is previewed.
+No change is written to evcc until the choice is taken (press or tap the centre row); left alone for
+3 s, the picker closes and nothing changes. Rotating or tapping above/below only changes what is chosen. Taking the mode that is already set
+writes nothing. A taken mode or limit shows on Home at once; the next poll from evcc confirms it.
+
+### Loadpoint picker (`loadpoint`)
+
+**Purpose:** choose which of evcc's loadpoints the device shows and controls.
+
+**Elements:** the same list, arrows and segmented gauge as the mode picker, with evcc's loadpoint titles
+("Ladepunkt N" when a loadpoint has none). It starts at the current loadpoint. After a switch only the new
+loadpoint's title stays visible until its data arrives. The choice is saved in the settings
+(`loadpoint`), like the one set on the settings page.
 
 ### SoC limit editor (`limit`)
 
 **Purpose:** change the SoC (or energy) target the car should charge to.
 
 **Elements:**
-- A full-circle two-tone arc: the segment from 0 up to the previewed value in green, the rest in dark grey —
-  not the dashed ring used elsewhere, since this one tracks a live-edited value.
-- Centered value, large: "N %" (SoC-based) or "N kWh" (energy-based, when the vehicle doesn't report SoC).
-- Caption below it, "⚡ Ladelimit" (SoC-based) or "⚡ Ladeziel" (energy-based).
+- A 270° gauge tracking the live-edited value: dark green from 0 up to the previewed value, bright
+  green over the part already charged (the car's SoC), dark grey track for the rest, and a white dot at
+  the previewed value.
+- Caption above the value: "Ladelimit" (SoC-based) or "Ladeziel" (energy-based).
+- Value, large, with its unit on the same baseline: "80" "%" or "20" "kWh".
+- "aktuell N %" below it when the car's SoC is known, then the hint "Drücken zum Setzen".
 
-Rotating changes the previewed value in steps of 5 (clamped 0–100 % or 0–60 kWh); release, press, or 3 s idle
-confirms and writes it to evcc.
+Rotating changes the previewed value in steps of 5 (clamped 0–100 % or 0–60 kWh); a press or a tap
+writes it to evcc. Left alone for 3 s, the editor closes without writing. It starts at the limit Home shows.
 
 ### Energy flow (`energy`)
 
 **Purpose:** where the car's (or house's) power is currently coming from.
 
-**Elements, centered block:**
-- A dashed ring showing the self-sufficiency share: PV power as a fraction of total demand (home + car),
-  bright green lit, dark grey for the grid-covered remainder.
-- Two-line headline above the rows: the PV power value ("X.X kW") on its own line, "Sonne" on the line below
-  it — kept as two separate, width-constrained, centered labels (not one "X.X kW Sonne" string) so neither
-  line can run into the ring regardless of digit count.
-- Four rows, icon + label on the left and a value on the right: "⚡ Netz" (grid import), "⌂ Zuhause" (house
-  consumption), "🚗 <vehicle name>" (or "Auto" when no vehicle is configured; "--" instead of a value when
-  not connected), "🔋 Batterie" (battery, sign flipped so "+" means discharging, "-" charging).
-- Caption below the rows: "Batterie N %" (the battery's own SoC, separate from the car's).
+**Elements:**
+- A continuous ring split by source, as evcc's energy bar and andig's flow page: self-used solar (green),
+  battery discharge (battery green), grid import (grey), solar export (yellow), each its share of the
+  ring clockwise from 12 o'clock, separated by 2° gaps; shares under 4° are left out. One grey ring when
+  nothing flows. evcc's signs: grid > 0 is import, battery > 0 is discharge.
+- Headline: the PV power in green ("2.4") with "kW Sonne" in grey on the same baseline.
+- Legend dots in the ring's colours, left of the headline (solar, green), "Netz" (grey while
+  importing, yellow while exporting) and "Batterie" (battery green), so each ring colour points to
+  its line. Consumers ("Zuhause", the car) have none. Text colours stay green/white/grey.
+- Four rows, label in grey on the left and value in white on the right: "Netz" (grid import), "Zuhause"
+  (house consumption), the vehicle name (or "Auto"; "--" instead of a value when not connected),
+  "Batterie" (battery, from its own side as in andig/evcc-knob: "+" means charging, "-" discharging).
+- Caption below the rows: "Batterie N %" (the battery's own SoC). Battery row and caption are hidden when
+  there is no home battery.
+- Tapping anywhere goes to Home, like a press.
 
 ### Plan (`plan`)
 
 **Purpose:** when and to what target the car is planned to charge.
 
 **Elements, centered block:**
-- A 24-segment ring, one segment per hour: dark grey by default, dark green for the cheapest third of the
-  day's grid price, bright green for the hours evcc has actually planned to charge in (a subset of the cheap
-  hours); a small white dot marks the current hour. All dimmed to 50% opacity on error.
-- Title: "Abfahrt HH:MM" (the car's configured departure time) when connected; "Kein Plan" when not
-  connected.
-- Target line, prefixed with a charge-bolt icon: "Ziel N %" or "Ziel N kWh" (whichever the vehicle reports);
-  "Auto zum Planen anschliessen" when not connected — center-aligned and width-constrained so it cannot
-  overflow into the ring regardless of length.
-- Window line: "Zeitfenster HH:MM-HH:MM" (the planned charging window); empty when not connected.
+- A 24-segment ring, one segment per hour: dark grey without a plan, dark green with one. All dimmed to
+  50% opacity on error. (Per-hour prices and the planned hours are not fetched yet.)
+- With a plan: "Abfahrt" (grey), the departure time large in local time ("07:00"; evcc reports UTC), and
+  the target "Ziel N %" or "Ziel N kWh", followed by " · HH:MM-HH:MM" when a charging window is known.
+- Without a plan: "Kein Plan" in placeholder grey, centred on the panel; when no car is connected it is
+  followed by "Auto zum Planen anschließen" and the two lines are centred together.
+- Tapping anywhere goes to Home, like a press.
+
+**Display timeout:** the screen turns off after 10 minutes without knob or touch input; knob or touch
+input wakes it.
 
 ## Acceptance criteria
 
 1. **Given** the car is connected and charging with a known SoC, **when** Home is shown, **then** the
    headline shows the live charge power, the subtitle shows the vehicle name, current SoC and the
-   configured limit, the mode chip shows the current mode, and the ring is filled bright green up to the
-   SoC fraction with a limit marker dot at the limit fraction.
+   configured limit, the mode chip shows the current mode, and the gauge is filled bright green up to the
+   SoC with a limit marker dot at the limit.
 2. **Given** the car is connected but not charging, **when** Home is shown, **then** the headline shows the
-   SoC percentage (not a power value) and the ring fill uses the dimmer "not charging" green.
+   SoC percentage (not a power value), with the gauge filled up to the SoC.
 3. **Given** no vehicle is connected, **when** Home is shown, **then** the headline shows "--", the
-   subtitle shows "Nicht verbunden", and the ring shows an empty (0 %) fill.
+   subtitle shows "Nicht verbunden", and the gauge shows an empty (0 %) fill.
 4. **Given** the vehicle does not report SoC, **when** Home or the limit editor is shown, **then** values
-   and the editable range are in kWh ("Limit N kWh" / "Ladeziel"), not percent, and the ring shows no SoC
+   and the editable range are in kWh ("Limit N kWh" / "Ladeziel"), not percent, and the gauge shows no SoC
    fill or limit marker on Home.
 5. **Given** evcc is unreachable or reports an error for this loadpoint, **when** Home is shown, **then**
-   the headline shows "--", the subtitle and mode chip are hidden, the ring is shown dim with no fill, and
-   the "evcc unreachable" banner is shown — no stale SoC, limit or mode value is displayed alongside it.
+   the headline shows "--", the mode chip is hidden, the gauge has no fill, and
+   "evcc nicht erreichbar" replaces the subtitle — no stale SoC, limit or mode value is displayed alongside it.
 6. **Given** Home is shown, **when** the knob is rotated in either direction, **then** the Mode picker opens
-   previewing the adjacent mode in that direction; confirming (press, tap-center, or 3 s idle) writes that
-   mode to evcc and returns to Home; rotating further before confirming changes the previewed mode without
+   and slides to the adjacent mode in that direction; taking it (press or tap the centre row)
+   writes that mode to evcc and returns to Home; rotating further first changes the choice without
    writing anything.
-7. **Given** Home is shown, **when** the knob is pressed and released within 1 s, **then** Energy flow is
-   shown; **when** held 1 s or longer before release, **then** the SoC limit editor opens instead.
+7. **Given** Home is shown, **when** the knob is pressed and released within 1 s (or Home is tapped),
+   **then** the SoC limit editor opens; **when** held 1 s or longer before release (or long-pressed on
+   touch), **then** the Loadpoint picker opens instead.
 8. **Given** the SoC limit editor is open, **when** the knob is rotated, **then** the previewed value
    changes by 5 (percent or kWh, matching whether SoC is known) and is clamped to 0–100 % or 0–60 kWh;
-   confirming (release, press, or 3 s idle) writes the value to evcc and returns to Home.
-9. **Given** any screen, **when** idle for 3 s while the Mode picker or SoC limit editor is open with an
-   unconfirmed preview, **then** the preview is auto-confirmed and written to evcc as if pressed.
-10. **Given** Energy flow is shown, **when** pressed/tapped, **then** Plan is shown; **given** Plan is
-    shown, **when** pressed/tapped, **then** Home is shown — completing the Home → Energy flow → Plan →
-    Home cycle.
+   a press writes the value to evcc and returns to Home.
+9. **Given** the Mode picker, Loadpoint picker or SoC limit editor is open, **when** idle for 3 s,
+   **then** it closes to Home without writing or switching anything.
+10. **Given** Home, Energy flow or Plan is shown, **when** swiped left (right), **then** the next
+    (previous) page of Home → Energy flow → Plan slides in, and nothing happens past either end; **given** Energy flow or Plan is shown,
+    **when** pressed/tapped, **then** Home is shown.
 11. **Given** the device has just booted or reconnected, **when** the UI first renders, **then** Energy
     flow is the screen shown, not Home.
-12. **Given** the 2.1" or 1.8" touch screen, **when** the person taps the Home ring, the mode chip, the
-    Mode picker's previous/next/current labels, or anywhere else a knob action is documented above,
+12. **Given** the 2.1" or 1.8" touch screen, **when** the person taps or long-presses Home, taps the mode chip,
+    taps above/below/on the centre row of a picker, or anywhere else a knob action is documented above,
     **then** the same action happens as the matching knob gesture — every knob action in this spec has a
     touch equivalent.
 13. **Given** Energy flow is shown with any PV/home/car/grid/battery power values, **when** the screen
-    renders, **then** the self-sufficiency ring, the "X.X kW"/"Sonne" headline and all four rows are fully
+    renders, **then** the source-split ring, the "X.X kW"/"Sonne" headline and all four rows are fully
     inside the display's visible round area at both 480×480 and 360×360 — no label touches or crosses the
     ring.
 14. **Given** the car is not connected, **when** Energy flow or Plan render, **then** the car row shows
     "--" instead of a power value (Energy flow) and the title/target show "Kein Plan" / "Auto zum Planen
-    anschliessen" (Plan), without any plan or target row contradicting "not connected".
-15. **Given** all five screens, **when** any of them render on either target resolution (480×480 or
+    anschließen" (Plan), without any plan or target row contradicting "not connected".
+15. **Given** all screens, **when** any of them render on either target resolution (480×480 or
     360×360), **then** every label stays within the display's visible round area, including the longest
     mode name ("Min+Solar") and the longest title ("Abfahrt HH:MM").
 16. **Given** the production firmware, **when** it is built, **then** it produces one firmware image per
@@ -259,13 +316,8 @@ over needs:
 
 ## Open questions
 
-- **Touch "swipe":** the brief called for swipe-to-navigate on touch; the prototype approximates this as
-  tap-anywhere-to-advance (plus the direct ring/mode-chip taps) because a literal swipe gesture wasn't
-  built. Decide during implementation whether a real swipe gesture is worth adding, or whether tap-to-advance
-  is good enough — functionally both reach every screen and action.
-- **Icon glyph set:** the prototype uses LVGL's built-in FontAwesome-derived symbols (home, drive/car,
-  charge/bolt, battery) baked into the Montserrat fonts; confirm the production LVGL font build includes the
-  same glyph set, or substitute equivalents.
-- **1.8" board driver specifics:** the exact panel/touch controller part numbers for the 1.8" board should be
-  confirmed against the actual hardware on hand before wiring its LVGL driver, since "ESP32-S3 1.8" Knob
-  Display" covers more than one vendor's board.
+- **Icons:** the screens are text-only, as in andig/evcc-knob's firmware; the generated fonts carry no
+  symbol glyphs. Add icons later only if the text alone proves unclear.
+- **1.8" board on hardware:** the driver follows the community's verified references for the Waveshare
+  board (see "Look"), but has not run on a unit of ours yet. Check picture, colours, touch direction and
+  knob on first flash. Factory reset has no non-button path on this board.

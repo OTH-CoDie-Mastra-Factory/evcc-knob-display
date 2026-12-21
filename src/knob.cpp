@@ -3,6 +3,8 @@
 
 #include <Arduino.h>
 
+#include "knob_decode.h"
+
 #if defined(BOARD_ELECROW_2P1)
 #include "board_io.h"
 #endif
@@ -10,8 +12,9 @@
 namespace {
 
 #if defined(BOARD_ELECROW_2P1)
-constexpr uint8_t PIN_ENC_A = 4;
-constexpr uint8_t PIN_ENC_B = 42;
+// Pins and decoding as in Elecrow's RotaryScreen_2_1 example (encTaskSafe).
+constexpr uint8_t PIN_ENC_A = 42;
+constexpr uint8_t PIN_ENC_B = 4;
 #elif defined(BOARD_ESP32S3_1P8)
 constexpr uint8_t PIN_ENC_CW = 8;
 constexpr uint8_t PIN_ENC_CCW = 7;
@@ -25,30 +28,34 @@ volatile uint32_t lastEdgeMs = 0;
 volatile uint32_t pressStartMs = 0;
 volatile uint32_t lastPressDurationMs = 0;
 
+void addStep(int step) {
+  if (step == 0) return;
+  noInterrupts();
+  rawSteps += step;
+  interrupts();
+  Serial.printf("knob: step %+d\n", step);
+}
+
 #if defined(BOARD_ELECROW_2P1)
-// One detent on this encoder produces two valid quadrature transitions.
-constexpr int TRANSITIONS_PER_STEP = 2;
-
-// Quadrature state-transition table, indexed by (previous AB << 2 | current AB).
-// Non-zero entries are the valid single-step transitions; everything else is noise/bounce.
-const int8_t TABLE[16] = {
-    0, -1, 1, 0,   //
-    1, 0,  0, -1,  //
-    -1, 0, 0, 1,   //
-    0, 1,  -1, 0,  //
-};
-
-volatile uint8_t prevState = 0;
-
-void IRAM_ATTR encoderIsr() {
-  uint8_t state = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
-  uint8_t index = (prevState << 2) | state;
-  rawSteps += TABLE[index] != 0 ? TABLE[index] : 0;
-  prevState = state;
+// Polled every 2 ms; one step per click: every change of A (see quadratureStep).
+void encoderTask(void *) {
+  int prevA = digitalRead(PIN_ENC_A);
+  for (;;) {
+    int a = digitalRead(PIN_ENC_A);
+    addStep(quadratureStep(prevA, a, digitalRead(PIN_ENC_B)));
+    prevA = a;
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
 }
 #elif defined(BOARD_ESP32S3_1P8)
-void IRAM_ATTR cwIsr() { rawSteps += 1; }
-void IRAM_ATTR ccwIsr() { rawSteps -= 1; }
+// Polled every 1 ms; one step per detent pulse (see PulseKnob).
+void encoderTask(void *) {
+  PulseKnob knob;
+  for (;;) {
+    addStep(knob.sample(digitalRead(PIN_ENC_CW), digitalRead(PIN_ENC_CCW)));
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+}
 #endif
 
 #if defined(BOARD_ELECROW_2P1)
@@ -93,33 +100,22 @@ bool knobFactoryResetHeld(uint32_t holdMs) {
 
 void knobBegin() {
 #if defined(BOARD_ELECROW_2P1)
-  pinMode(PIN_ENC_A, INPUT_PULLUP);
-  pinMode(PIN_ENC_B, INPUT_PULLUP);
-  prevState = (digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encoderIsr, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encoderIsr, CHANGE);
+  pinMode(PIN_ENC_A, INPUT);
+  pinMode(PIN_ENC_B, INPUT);
+  xTaskCreatePinnedToCore(encoderTask, "knob", 3072, nullptr, 1, nullptr, 0);
 #elif defined(BOARD_ESP32S3_1P8)
-  pinMode(PIN_ENC_CW, INPUT_PULLUP);
-  pinMode(PIN_ENC_CCW, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_CW), cwIsr, FALLING);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_CCW), ccwIsr, FALLING);
+  pinMode(PIN_ENC_CW, INPUT);
+  pinMode(PIN_ENC_CCW, INPUT);
+  xTaskCreatePinnedToCore(encoderTask, "knob", 3072, nullptr, 1, nullptr, 0);
 #endif
 }
 
 int knobTakeSteps() {
-#if defined(BOARD_ELECROW_2P1)
-  noInterrupts();
-  int32_t transitions = rawSteps;
-  rawSteps = 0;
-  interrupts();
-  return (int)(transitions / TRANSITIONS_PER_STEP);
-#else
   noInterrupts();
   int32_t steps = rawSteps;
   rawSteps = 0;
   interrupts();
   return (int)steps;
-#endif
 }
 
 bool knobTakePress() {

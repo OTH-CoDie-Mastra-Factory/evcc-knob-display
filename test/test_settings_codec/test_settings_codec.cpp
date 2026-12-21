@@ -130,6 +130,31 @@ static void test_decode_treats_stored_loadpoint_zero_as_missing() {
   TEST_ASSERT_EQUAL_UINT8(1, out.loadpoint);
 }
 
+static void test_v1_default_timeout_is_upgraded_to_ten_minutes() {
+  FakeKV kv;
+  kv.putUInt("to", 120);
+  kv.putUInt("ver", 1);
+  Config cfg;
+  decodeConfig(cfg, kv);
+  TEST_ASSERT_EQUAL_UINT16(600, cfg.timeoutS);
+}
+
+static void test_v1_custom_timeout_and_v2_values_are_kept() {
+  FakeKV v1;
+  v1.putUInt("to", 300);
+  v1.putUInt("ver", 1);
+  Config a;
+  decodeConfig(a, v1);
+  TEST_ASSERT_EQUAL_UINT16(300, a.timeoutS);
+
+  FakeKV v2;
+  v2.putUInt("to", 120);
+  v2.putUInt("ver", 2);
+  Config b;
+  decodeConfig(b, v2);
+  TEST_ASSERT_EQUAL_UINT16(120, b.timeoutS);
+}
+
 static void test_has_stored_settings() {
   FakeKV kv;
   TEST_ASSERT_FALSE(hasStoredSettings(kv));
@@ -166,6 +191,8 @@ int main(int argc, char **argv) {
   RUN_TEST(test_round_trip_all_fields);
   RUN_TEST(test_decode_keeps_defaults_for_missing_keys);
   RUN_TEST(test_decode_treats_stored_loadpoint_zero_as_missing);
+  RUN_TEST(test_v1_default_timeout_is_upgraded_to_ten_minutes);
+  RUN_TEST(test_v1_custom_timeout_and_v2_values_are_kept);
   RUN_TEST(test_has_stored_settings);
   RUN_TEST(test_stored_settings_version);
   RUN_TEST(test_decide_settings_source);

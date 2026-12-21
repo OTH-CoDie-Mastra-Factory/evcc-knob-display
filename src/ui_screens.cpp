@@ -2,48 +2,37 @@
 
 #include <lvgl.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "evcc_client.h"
+#include "ui_style.h"
+
+using namespace ui;
 
 namespace {
 
-// Both target boards are square panels (480x480 / 360x360).
+// Layout follows andig/evcc-knob's 240 px design: every position below is in design pixels
+// and scaled to the panel with P(). Text y values are baselines, as in the design.
 int SZ() { return lv_display_get_horizontal_resolution(lv_display_get_default()); }
+int P(float designPx) { return (int)lroundf(designPx * SZ() / 240.0f); }
+const Fonts &F() { return fonts(); }
 
-constexpr int RING_TICKS = 16;
-constexpr uint32_t MODE_IDLE_MS = 3000;
+// Pickers and the limit editor left alone close unchanged after this long.
+constexpr uint32_t PICKER_IDLE_MS = 3000;
 constexpr uint32_t LIMIT_IDLE_MS = 3000;
+constexpr uint32_t SWITCH_TIMEOUT_MS = 10000;  // loadpoint picked, its first data not here yet
+constexpr uint32_t PICK_ANIM_MS = 200;
+constexpr int PLAN_HOURS = 24;
+constexpr const char *DOT = " \xC2\xB7 ";  // separator used in the design
 
-// Home screen vertical stack: name -> center value -> sub label -> mode chip.
-constexpr int HOME_NAME_H = 17;
-constexpr int HOME_GAP1 = 4;
-constexpr int HOME_CENTER_H = 56;
-constexpr int HOME_GAP2 = 4;
-constexpr int HOME_SUB_H = 34;
-constexpr int HOME_GAP3 = 8;
-constexpr int HOME_CHIP_H = 26;
-
-// Energy flow vertical stack: headline -> "Sonne" word -> flow rows -> caption.
-constexpr int ENERGY_HEAD_H = 33;
-constexpr int ENERGY_ROW_H = 24;
-constexpr int ENERGY_ROW_GAP = 3;
-constexpr int ENERGY_ROW_COUNT = 4;
-
-// Plan screen vertical stack: departure title -> target -> time window.
-constexpr int PLAN_TITLE_H = 24;
-constexpr int PLAN_GAP1 = 6;
-constexpr int PLAN_TARGET_H = 34;
-constexpr int PLAN_GAP2 = 4;
-
-// Aus=grey, Smart=green, Schnell=orange (Min+Solar/Smart max dropped: current evcc
-// only exposes off/smart/now -- see plan Phase 1).
-const uint32_t MODE_COLORS[MODE_COUNT] = {0x6b7280, 0x35c46a, 0xff8a3a};
-
-int ringMargin() { return SZ() / 15; }
-int ringWidth() { return SZ() / 13; }
+// Ring: outer edge 4 design px from the panel edge, 10 px wide (design radii 106..116).
+int ringMargin() { return P(4); }
+int ringWidth() { return P(10); }
 int ringRadius() { return SZ() / 2 - ringMargin() - ringWidth() / 2; }
 
 // LVGL's builtin sprintf has no %f support; format one-decimal kW by hand. NAN -> "--".
@@ -52,21 +41,27 @@ void fmtKw(char *buf, size_t n, float watts, bool forceSign) {
     snprintf(buf, n, "--");
     return;
   }
-  float kw = watts / 1000.0f;
+  float kw = fabsf(watts) < 50.0f ? 0.0f : watts / 1000.0f;
   bool neg = kw < 0.0f;
   float av = neg ? -kw : kw;
   int tenths = (int)(av * 10.0f + 0.5f);
-  const char *sign = neg ? "-" : (forceSign ? "+" : "");
+  const char *sign = neg ? "-" : (forceSign && tenths > 0 ? "+" : "");
   snprintf(buf, n, "%s%d.%d", sign, tenths / 10, tenths % 10);
 }
 
+// -- Building blocks --------------------------------------------------------
+
+void swipeCb(lv_event_t *e);
+
 lv_obj_t *roundScreen() {
   lv_obj_t *s = lv_obj_create(nullptr);
-  lv_obj_set_style_bg_color(s, lv_color_hex(0x0a0d10), 0);
-  lv_obj_set_style_text_color(s, lv_color_hex(0xf0f0f0), 0);
+  lv_obj_set_style_bg_color(s, lv_color_hex(C_BG), 0);
+  lv_obj_set_style_text_color(s, lv_color_hex(C_WHITE), 0);
   lv_obj_set_style_border_width(s, 0, 0);
   lv_obj_set_style_radius(s, 0, 0);
   lv_obj_set_style_pad_all(s, 0, 0);
+  lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(s, swipeCb, LV_EVENT_GESTURE, nullptr);
   return s;
 }
 
@@ -75,60 +70,310 @@ lv_obj_t *fullHotspot(lv_obj_t *parent) {
   lv_obj_remove_style_all(h);
   lv_obj_set_size(h, SZ(), SZ());
   lv_obj_center(h);
-  lv_obj_set_clickable(h, true);
-  lv_obj_set_style_bg_opa(h, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(h, LV_OBJ_FLAG_CLICKABLE);
   return h;
 }
 
-lv_obj_t *ringSegment(lv_obj_t *parent, float fromFrac, float toFrac, int width, uint32_t color,
-                      lv_opa_t opa) {
+lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_label_set_text(l, "");
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+  return l;
+}
+
+const lv_font_t *fontOf(lv_obj_t *l) { return lv_obj_get_style_text_font(l, LV_PART_MAIN); }
+
+// Top of a label's box whose baseline lies at design y.
+int topForBaseline(lv_obj_t *l, float designY) {
+  const lv_font_t *f = fontOf(l);
+  return P(designY) - (f->line_height - f->base_line);
+}
+
+// Horizontally centred, baseline at design y. Stays centred when the text changes.
+void placeCentered(lv_obj_t *l, float designY) {
+  lv_obj_align(l, LV_ALIGN_TOP_MID, 0, topForBaseline(l, designY));
+}
+
+int textWidth(lv_obj_t *l) {
+  lv_point_t p;
+  lv_text_get_size(&p, lv_label_get_text(l), fontOf(l), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return p.x;
+}
+
+// Two labels in different fonts on one baseline, centred as a whole ("7.4" + "kW").
+// Call again after changing either text. Returns the left edge.
+int placeRun(lv_obj_t *a, lv_obj_t *b, float designY) {
+  int gap = P(4);
+  int wa = textWidth(a), wb = textWidth(b);
+  int total = wa + (wb > 0 ? gap + wb : 0);
+  int x = SZ() / 2 - total / 2;
+  lv_obj_set_pos(a, x, topForBaseline(a, designY));
+  lv_obj_set_pos(b, x + wa + gap, topForBaseline(b, designY));
+  return x;
+}
+
+lv_obj_t *dotObj(lv_obj_t *parent, int diameter, uint32_t color) {
+  lv_obj_t *d = lv_obj_create(parent);
+  lv_obj_remove_style_all(d);
+  lv_obj_set_size(d, diameter, diameter);
+  lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(d, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+  return d;
+}
+
+// Energy flow legend dot: the ring colour, just left of text at x, centred on the text's
+// capitals (about 0.36 of the font's ascent above the baseline).
+constexpr float LEGEND_DOT = 6;
+void placeLegendDot(lv_obj_t *dot, lv_obj_t *text, int x, float designY) {
+  const lv_font_t *f = fontOf(text);
+  int centreY = P(designY) - (int)lroundf((f->line_height - f->base_line) * 0.36f);
+  lv_obj_set_pos(dot, x - P(4) - P(LEGEND_DOT), centreY - P(LEGEND_DOT) / 2);
+}
+
+lv_obj_t *arcObj(lv_obj_t *parent) {
   lv_obj_t *a = lv_arc_create(parent);
-  lv_obj_set_clickable(a, false);
+  lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(a, SZ() - 2 * ringMargin(), SZ() - 2 * ringMargin());
   lv_obj_center(a);
   lv_arc_set_rotation(a, 270);  // 0 deg = 12 o'clock, clockwise
-  lv_arc_set_bg_angles(a, (int16_t)(fromFrac * 360.0f), (int16_t)(toFrac * 360.0f));
-  lv_obj_set_style_arc_width(a, width, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(a, lv_color_hex(color), LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(a, opa, LV_PART_MAIN);
-  lv_obj_set_style_arc_rounded(a, false, LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_INDICATOR);
+  for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+    lv_obj_set_style_pad_all(a, 0, part);
+    lv_obj_set_style_arc_width(a, ringWidth(), part);
+    lv_obj_set_style_arc_rounded(a, true, part);
+  }
   lv_obj_set_style_bg_opa(a, LV_OPA_TRANSP, LV_PART_KNOB);
-  lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_KNOB);
+  lv_obj_set_style_pad_all(a, 0, LV_PART_KNOB);
   return a;
 }
 
-// Segmented/dashed ring: RING_TICKS short ticks with gaps, lit up to fillFrac in
-// litColor and dim beyond it in dimColor.
-void drawDashRing(lv_obj_t *parent, float fillFrac, uint32_t litColor, uint32_t dimColor, int width,
-                   lv_opa_t opa) {
-  float tick = 1.0f / RING_TICKS;
-  float gap = tick * 0.12f;
-  for (int i = 0; i < RING_TICKS; i++) {
-    float from = i * tick + gap * 0.5f;
-    float to = (i + 1) * tick - gap * 0.5f;
-    bool lit = to <= fillFrac + 0.001f;
-    ringSegment(parent, from, to, width, lit ? litColor : dimColor, opa);
-  }
-}
+// A ring of `count` segments with gaps, recoloured in place (no objects created on refresh).
+struct SegRing {
+  lv_obj_t *seg[PLAN_HOURS] = {};
+  int count = 0;
 
-// Small hollow dot marking a fixed ring position (e.g. the charge limit).
-lv_obj_t *ringDotMarker(lv_obj_t *parent, float frac, uint32_t color) {
+  // Rounded ends need gaps wider than the ring is thick, or segments run together.
+  void build(lv_obj_t *parent, int n, float gapDeg, bool rounded = true) {
+    count = n;
+    float step = 360.0f / n;
+    for (int i = 0; i < n; i++) {
+      seg[i] = arcObj(parent);
+      lv_obj_set_style_arc_opa(seg[i], LV_OPA_TRANSP, LV_PART_INDICATOR);
+      lv_obj_set_style_arc_rounded(seg[i], rounded, LV_PART_MAIN);
+      lv_arc_set_bg_angles(seg[i], (int)lroundf(i * step + gapDeg / 2),
+                           (int)lroundf((i + 1) * step - gapDeg / 2));
+    }
+  }
+  void color(int i, uint32_t c, lv_opa_t opa = LV_OPA_COVER) {
+    lv_obj_set_style_arc_color(seg[i], lv_color_hex(c), LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(seg[i], opa, LV_PART_MAIN);
+  }
+  // Segments fully inside [0, frac] lit, the rest dim.
+  void fill(float frac, uint32_t lit, uint32_t dim) {
+    for (int i = 0; i < count; i++) color(i, (i + 1) / (float)count <= frac + 0.001f ? lit : dim);
+  }
+};
+
+// Dot on the ring's centre line at a screen angle (0 deg = 3 o'clock, clockwise), as andig's dot().
+lv_obj_t *ringDot(lv_obj_t *parent, int diameter, uint32_t fill, uint32_t border, int borderW) {
   lv_obj_t *d = lv_obj_create(parent);
   lv_obj_remove_style_all(d);
-  int sz = ringWidth() - 4;
-  lv_obj_set_size(d, sz, sz);
+  lv_obj_set_size(d, diameter, diameter);
   lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_opa(d, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(d, 2, 0);
-  lv_obj_set_style_border_color(d, lv_color_hex(color), 0);
-  lv_obj_set_clickable(d, false);
-  float ang = frac * 2.0f * (float)M_PI;
-  int r = ringRadius();
-  int dx = (int)(r * sinf(ang));
-  int dy = (int)(-r * cosf(ang));
-  lv_obj_align(d, LV_ALIGN_CENTER, dx, dy);
+  lv_obj_set_style_bg_color(d, lv_color_hex(fill), 0);
+  lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(d, lv_color_hex(border), 0);
+  lv_obj_set_style_border_width(d, borderW, 0);
+  lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
   return d;
+}
+
+void moveDot(lv_obj_t *d, float deg) {
+  float rad = deg * (float)M_PI / 180.0f;
+  int r = ringRadius();
+  lv_obj_align(d, LV_ALIGN_CENTER, (int)lroundf(r * cosf(rad)), (int)lroundf(r * sinf(rad)));
+}
+
+// 270-degree gauge open at the bottom, as andig's gauge(): empty at 135 deg, full at 405 deg.
+float gaugeDeg(float frac) { return 135.0f + std::min(std::max(frac, 0.0f), 1.0f) * 270.0f; }
+
+lv_obj_t *gaugeArc(lv_obj_t *parent, uint32_t fill) {
+  lv_obj_t *a = arcObj(parent);
+  lv_arc_set_rotation(a, 135);
+  lv_arc_set_bg_angles(a, 0, 270);
+  lv_arc_set_range(a, 0, 1000);
+  lv_obj_set_style_arc_color(a, lv_color_hex(C_TRACK), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(a, lv_color_hex(fill), LV_PART_INDICATOR);
+  return a;
+}
+
+// Fill to frac (0..1); an empty gauge shows no rounded stub.
+void setGauge(lv_obj_t *a, float frac) {
+  int v = (int)lroundf(std::min(std::max(frac, 0.0f), 1.0f) * 1000.0f);
+  lv_arc_set_value(a, v);
+  lv_obj_set_style_arc_opa(a, v > 0 ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
+}
+
+// Filled triangle hint above/below a picker list, as andig's listArrows() (16 x 10 design px).
+void arrowDrawCb(lv_event_t *e) {
+  lv_obj_t *o = lv_event_get_current_target_obj(e);
+  bool up = lv_event_get_user_data(e) != nullptr;
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  lv_draw_triangle_dsc_t d;
+  lv_draw_triangle_dsc_init(&d);
+  d.color = lv_color_hex(C_DIM);
+  d.opa = LV_OPA_COVER;
+  int32_t tip = up ? a.y1 : a.y2, base = up ? a.y2 : a.y1;
+  d.p[0].x = (a.x1 + a.x2) / 2;
+  d.p[0].y = tip;
+  d.p[1].x = a.x1;
+  d.p[1].y = base;
+  d.p[2].x = a.x2;
+  d.p[2].y = base;
+  lv_draw_triangle(lv_event_get_layer(e), &d);
+}
+
+lv_obj_t *arrow(lv_obj_t *parent, bool up, float designTop) {
+  lv_obj_t *o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_set_size(o, P(16), P(10));
+  lv_obj_align(o, LV_ALIGN_TOP_MID, 0, P(designTop));
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(o, arrowDrawCb, LV_EVENT_DRAW_MAIN, up ? (void *)1 : nullptr);
+  return o;
+}
+
+void showIf(lv_obj_t *o, bool shown) {
+  if (shown)
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// A picker as in andig/evcc-knob: entries 38 design px apart, the chosen one large and green
+// in the centre, its neighbours small and grey; the 270-degree ring has one segment per entry,
+// the chosen one green. Turning slides the list one row: the incoming entry grows and turns
+// green, the outgoing one shrinks. Arrows hint that there are entries above/below.
+constexpr int PICK_MAX = 8;
+constexpr float PICK_ROW = 38, PICK_TOP = 62, PICK_HEIGHT = 116;
+
+struct Picker {
+  lv_obj_t *scr = nullptr, *hotspot = nullptr, *list = nullptr, *up = nullptr, *down = nullptr;
+  lv_obj_t *seg[PICK_MAX] = {}, *lbl[PICK_MAX] = {};
+  int count = 0, edit = 0;
+  float pos = 0, animFrom = 0;
+  bool locked = false;  // only the chosen entry is shown (a change is in flight)
+
+  void build(lv_event_cb_t tapCb) {
+    scr = roundScreen();
+    hotspot = fullHotspot(scr);
+    lv_obj_add_event_cb(hotspot, tapCb, LV_EVENT_CLICKED, nullptr);
+    // Entries are drawn only between the arrows.
+    list = lv_obj_create(scr);
+    lv_obj_remove_style_all(list);
+    lv_obj_set_size(list, SZ(), P(PICK_HEIGHT));
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, P(PICK_TOP));
+    lv_obj_remove_flag(list, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+    up = arrow(scr, true, 46);
+    down = arrow(scr, false, 184);
+  }
+
+  void setItems(const std::vector<std::string> &items, int selected) {
+    for (int i = 0; i < count; i++) {
+      lv_obj_delete(seg[i]);
+      lv_obj_delete(lbl[i]);
+    }
+    count = std::min((int)items.size(), PICK_MAX);
+    float step = 270.0f / (count > 0 ? count : 1);
+    for (int i = 0; i < count; i++) {
+      seg[i] = arcObj(scr);
+      lv_arc_set_rotation(seg[i], 135);
+      lv_obj_set_style_arc_opa(seg[i], LV_OPA_TRANSP, LV_PART_INDICATOR);
+      lv_arc_set_bg_angles(seg[i], (int)lroundf(i * step + 5), (int)lroundf((i + 1) * step - 5));
+      lbl[i] = label(list, F().large, C_GREY);
+      lv_label_set_text(lbl[i], items[i].c_str());
+    }
+    edit = std::min(std::max(selected, 0), std::max(count - 1, 0));
+    locked = false;
+    lv_anim_delete(this, nullptr);
+    layout(edit);
+  }
+
+  // Places every entry for the list scrolled to position p (an entry index, fractional while
+  // sliding).
+  void layout(float p) {
+    pos = p;
+    int h = F().large->line_height;
+    float small = (float)F().unit->line_height / h;
+    for (int i = 0; i < count; i++) {
+      float d = fabsf(i - p);
+      bool shown = d < 2.5f && !(locked && i != edit);
+      showIf(lbl[i], shown);
+      if (!shown) continue;
+      float t = std::min(d, 1.0f);  // 0 = chosen, 1 = neighbour
+      int w = textWidth(lbl[i]);
+      // Long titles stay small even when chosen, as andig's do, so they fit inside the ring.
+      float chosen = w < P(190) ? 1.0f : small;
+      float scale = chosen + (small - chosen) * t;
+      lv_obj_set_style_transform_pivot_x(lbl[i], w / 2, 0);
+      lv_obj_set_style_transform_pivot_y(lbl[i], h / 2, 0);
+      lv_obj_set_style_transform_scale(lbl[i], (int)lroundf(scale * 256), 0);
+      lv_obj_set_style_text_color(lbl[i], lv_color_mix(lv_color_hex(C_GREY), lv_color_hex(C_GREEN), (uint8_t)lroundf(255 * t)), 0);
+      int centre = P(120 + (i - p) * PICK_ROW) - P(PICK_TOP);
+      lv_obj_set_pos(lbl[i], SZ() / 2 - w / 2, centre - h / 2);
+    }
+    for (int i = 0; i < count; i++) {
+      lv_obj_set_style_arc_color(seg[i], lv_color_hex(i == edit ? C_GREEN : C_SEG), LV_PART_MAIN);
+    }
+    showIf(up, !locked && edit > 0);
+    showIf(down, !locked && edit < count - 1);
+  }
+
+  static void animCb(lv_anim_t *a, int32_t v) {
+    Picker *pk = (Picker *)lv_anim_get_user_data(a);
+    pk->layout(pk->animFrom + (pk->edit - pk->animFrom) * v / 1024.0f);
+  }
+
+  // One entry up (-1) or down (+1); stops at the ends, as andig's list does.
+  void step(int dir) {
+    int next = std::min(std::max(edit + dir, 0), count - 1);
+    if (next == edit || locked) return;
+    edit = next;
+    animFrom = pos;
+    lv_anim_delete(this, nullptr);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, this);
+    lv_anim_set_user_data(&a, this);
+    lv_anim_set_values(&a, 0, 1024);
+    lv_anim_set_duration(&a, PICK_ANIM_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_custom_exec_cb(&a, animCb);
+    lv_anim_start(&a);
+  }
+
+  void lock() {
+    locked = true;
+    lv_anim_delete(this, nullptr);
+    layout(edit);
+  }
+};
+
+// Picker taps mirror the knob (D-006): above the centre row steps up, below steps down, the
+// centre row confirms.
+int pickerTapDir(Picker &pk) {
+  lv_point_t pt;
+  lv_indev_get_point(lv_indev_active(), &pt);
+  lv_area_t a;
+  lv_obj_get_coords(pk.scr, &a);
+  int dy = pt.y - (a.y1 + SZ() / 2);
+  return dy < -P(PICK_ROW / 2) ? -1 : dy > P(PICK_ROW / 2) ? 1 : 0;
 }
 
 // -- Shared module state ----------------------------------------------------
@@ -149,146 +394,175 @@ void focusOnly(lv_obj_t *obj) {
 Screen gScreen = SCREEN_ENERGY;
 EvccState gState;
 Config gConfig;
-lv_obj_t *gScrHome, *gScrMode, *gScrLimit, *gScrEnergy, *gScrPlan;
+lv_obj_t *gScrHome, *gScrLimit, *gScrEnergy, *gScrPlan;
+Picker gModePick, gLpPick;
 
-int gModePreview = 0;
 int gLimitPreview = 0;
 uint32_t gLastActivity = 0;
+int gLpSwitchTo = 0;        // loadpoint picked, waiting for its first data
+bool gLpChanged = false;    // tells main to save and switch to gLpSwitchTo
 
 void enterHome();
-void enterMode(int preview);
+void enterMode(int dir);
 void enterLimit();
+void enterLoadpoints();
 void enterEnergy();
 void enterPlan();
-void refreshHome();
-void refreshEnergy();
-void refreshPlan();
+void enterScreen(Screen screen);
+
+// Set by a swipe for the next screen load: the new page slides in following the finger.
+lv_screen_load_anim_t gSlide = LV_SCREEN_LOAD_ANIM_NONE;
+constexpr uint32_t SLIDE_MS = 250;
+
+void loadScreen(lv_obj_t *scr) {
+  if (gSlide != LV_SCREEN_LOAD_ANIM_NONE)
+    lv_screen_load_anim(scr, gSlide, SLIDE_MS, 0, false);
+  else
+    lv_screen_load(scr);
+  gSlide = LV_SCREEN_LOAD_ANIM_NONE;
+}
+
+// Swipe left/right moves between the pages Home, Energy flow and Plan (andig/evcc-knob),
+// stopping at the first and last page. Every other swipe (up/down anywhere, left/right outside
+// those pages) does nothing; none of them counts as a tap on release.
+void swipeCb(lv_event_t *) {
+  lv_indev_t *indev = lv_indev_active();
+  lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+  lv_indev_wait_release(indev);  // no tap on release
+  if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
+  Screen next = pageAfterSwipe(gScreen, dir == LV_DIR_LEFT ? 1 : -1);
+  if (next == gScreen) return;
+  gSlide = dir == LV_DIR_LEFT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
+  enterScreen(next);
+}
+
+// Page dots at the bottom (inside the ring; in the gauge's gap on Home): which of the three
+// swipeable pages this is. index 0 = Home, 1 = Energy flow, 2 = Plan, as pageAfterSwipe().
+lv_obj_t *pageScreen(int index) {
+  lv_obj_t *s = roundScreen();
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t *d = dotObj(s, P(5), i == index ? C_WHITE : C_DIM);
+    lv_obj_align(d, LV_ALIGN_TOP_MID, P((i - 1) * 10), P(204) - P(5) / 2);
+  }
+  return s;
+}
+
+int currentMode() { return (gState.mode >= 0 && gState.mode < MODE_COUNT) ? gState.mode : MODE_OFF; }
 
 // -- Home: SoC ring with a limit marker, mode chip, charge/connection state. --
 
-lv_obj_t *homeHotspot, *homeRingLayer, *homeRingTap;
-lv_obj_t *homeNameLbl, *homeCenterLbl, *homeSubLbl;
-lv_obj_t *homeModeChip, *homeModeLbl;
-lv_obj_t *homeErrBanner;
+lv_obj_t *homeGauge, *homeLimitDot;
+lv_obj_t *homeTitleLbl, *homeValueLbl, *homeUnitLbl, *homeLine1Lbl, *homeLine2Lbl;
+lv_obj_t *homeModeChip, *homeModeLbl, *homeHotspot;
 
 void refreshHome() {
-  lv_obj_clean(homeRingLayer);
   const EvccState &s = gState;
-  bool error = !s.valid;
+  lv_label_set_text(homeTitleLbl, s.lpTitle.c_str());
 
-  if (error) {
-    // Unreachable: don't show a ring fill, SoC, limit or mode we don't actually
-    // know to be current -- just a dim ring and the error banner.
-    drawDashRing(homeRingLayer, 0.0f, 0x35c46a, 0x232a30, ringWidth(), LV_OPA_COVER);
-    lv_label_set_text(homeCenterLbl, "--");
-    lv_label_set_text(homeSubLbl, "");
+  if (!s.valid) {
+    // Unreachable: no SoC, limit or mode we don't know to be current.
+    setGauge(homeGauge, 0.0f);
+    lv_obj_add_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(homeErrBanner, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(homeValueLbl, "--");
+    lv_obj_set_style_text_color(homeValueLbl, lv_color_hex(C_DIM), 0);
+    lv_label_set_text(homeUnitLbl, "");
+    lv_label_set_text(homeLine1Lbl, "evcc nicht erreichbar");
+    lv_label_set_text(homeLine2Lbl, "");
+    placeRun(homeValueLbl, homeUnitLbl, 141);
     return;
   }
-  lv_obj_add_flag(homeErrBanner, LV_OBJ_FLAG_HIDDEN);
+
   lv_obj_remove_flag(homeModeChip, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text(homeModeLbl, gConfig.label[currentMode()].c_str());
 
-  uint32_t litColor = s.charging ? 0x35c46a : 0x2a9c54;
-  if (s.socKnown && s.connected) {
-    drawDashRing(homeRingLayer, s.carSoc / 100.0f, litColor, 0x232a30, ringWidth(), LV_OPA_COVER);
-    if (s.limitPct >= 0) ringDotMarker(homeRingLayer, s.limitPct / 100.0f, 0xffffff);
+  bool socShown = s.socKnown && s.connected && !std::isnan(s.carSoc);
+  setGauge(homeGauge, socShown ? s.carSoc / 100.0f : 0.0f);
+  if (socShown && s.limitPct >= 0) {
+    lv_obj_remove_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
+    moveDot(homeLimitDot, gaugeDeg(s.limitPct / 100.0f));
   } else {
-    drawDashRing(homeRingLayer, 0.0f, litColor, 0x232a30, ringWidth(), LV_OPA_COVER);
+    lv_obj_add_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
   }
 
-  static char vehicleBuf[48];
-  snprintf(vehicleBuf, sizeof vehicleBuf, LV_SYMBOL_DRIVE " %s",
-           s.vehicleName.empty() ? "Auto" : s.vehicleName.c_str());
-
+  const char *vehicle = s.vehicleName.empty() ? "Auto" : s.vehicleName.c_str();
+  bool dimValue = false;
   if (!s.connected) {
-    lv_label_set_text(homeCenterLbl, "--");
-    lv_label_set_text(homeSubLbl, "Nicht verbunden");
-  } else if (s.charging) {
-    char kw[16];
-    fmtKw(kw, sizeof kw, s.chargeW, false);
-    lv_label_set_text_fmt(homeCenterLbl, "%s kW", kw);
-    if (s.socKnown)
-      lv_label_set_text_fmt(homeSubLbl, "%s - %d %%\nLimit %d %%", vehicleBuf, (int)s.carSoc, s.limitPct);
-    else
-      lv_label_set_text_fmt(homeSubLbl, "%s\nLimit %d kWh", vehicleBuf, s.limitKwh);
-  } else if (!s.socKnown) {
-    lv_label_set_text(homeCenterLbl, "--");
-    lv_label_set_text_fmt(homeSubLbl, "%s\nLimit %d kWh", vehicleBuf, s.limitKwh);
+    lv_label_set_text(homeValueLbl, "--");
+    lv_label_set_text(homeUnitLbl, "");
+    lv_label_set_text(homeLine1Lbl, "Nicht verbunden");
+    lv_label_set_text(homeLine2Lbl, "");
+    dimValue = true;
   } else {
-    lv_label_set_text_fmt(homeCenterLbl, "%d %%", (int)s.carSoc);
-    lv_label_set_text_fmt(homeSubLbl, "%s\nLimit %d %%", vehicleBuf, s.limitPct);
+    if (s.charging) {
+      char kw[16];
+      fmtKw(kw, sizeof kw, s.chargeW, false);
+      lv_label_set_text(homeValueLbl, kw);
+      lv_label_set_text(homeUnitLbl, "kW");
+      if (socShown)
+        lv_label_set_text_fmt(homeLine1Lbl, "%s%s%d %%", vehicle, DOT, (int)s.carSoc);
+      else
+        lv_label_set_text(homeLine1Lbl, vehicle);
+    } else if (socShown) {
+      lv_label_set_text_fmt(homeValueLbl, "%d", (int)s.carSoc);
+      lv_label_set_text(homeUnitLbl, "%");
+      lv_label_set_text(homeLine1Lbl, vehicle);
+    } else {
+      lv_label_set_text(homeValueLbl, "--");
+      lv_label_set_text(homeUnitLbl, "");
+      lv_label_set_text(homeLine1Lbl, vehicle);
+      dimValue = true;
+    }
+    if (s.socKnown && s.limitPct >= 0)
+      lv_label_set_text_fmt(homeLine2Lbl, "Limit %d %%", s.limitPct);
+    else if (!s.socKnown && s.limitKwh > 0)
+      lv_label_set_text_fmt(homeLine2Lbl, "Limit %d kWh", s.limitKwh);
+    else
+      lv_label_set_text(homeLine2Lbl, "");
   }
-
-  int mode = (s.mode >= 0 && s.mode < MODE_COUNT) ? s.mode : MODE_OFF;
-  lv_label_set_text(homeModeLbl, gConfig.label[mode].c_str());
-  lv_obj_set_style_bg_color(homeModeChip, lv_color_hex(MODE_COLORS[mode]), 0);
+  lv_obj_set_style_text_color(homeValueLbl, lv_color_hex(dimValue ? C_DIM : C_WHITE), 0);
+  placeRun(homeValueLbl, homeUnitLbl, 141);
 }
 
-void navPressedCb(lv_event_t *) {}  // press-start timing is owned by the caller (knob/touch driver)
-
-void ringTapCb(lv_event_t *) { enterLimit(); }
-void modeChipClickedCb(lv_event_t *) {
-  int mode = (gState.mode >= 0 && gState.mode < MODE_COUNT) ? gState.mode : MODE_OFF;
-  enterMode(mode);
-}
+void homeRingTapCb(lv_event_t *) { enterLimit(); }
+void homeRingHoldCb(lv_event_t *) { enterLoadpoints(); }
+void homeModeChipCb(lv_event_t *) { enterMode(0); }
 
 lv_obj_t *buildHome() {
-  lv_obj_t *s = roundScreen();
-  int sz = SZ();
+  lv_obj_t *s = pageScreen(0);
 
+  homeGauge = gaugeArc(s, C_GREEN);
+  homeLimitDot = ringDot(s, P(10), C_BG, C_WHITE, P(2));
+
+  homeTitleLbl = label(s, F().small, C_GREY);
+  placeCentered(homeTitleLbl, 66);
+  homeValueLbl = label(s, F().num52, C_WHITE);
+  homeUnitLbl = label(s, F().unit, C_GREY);
+  homeLine1Lbl = label(s, F().med, C_WHITE);
+  placeCentered(homeLine1Lbl, 164);
+  homeLine2Lbl = label(s, F().small, C_GREY);
+  placeCentered(homeLine2Lbl, 181);
+
+  // Touch mirrors the knob (D-006): a tap opens the SoC limit editor, a long press the
+  // loadpoint picker. Created before the mode chip so the chip receives its own taps.
   homeHotspot = fullHotspot(s);
-  lv_obj_add_event_cb(homeHotspot, navPressedCb, LV_EVENT_PRESSED, nullptr);
+  lv_obj_set_style_radius(homeHotspot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_add_event_cb(homeHotspot, homeRingTapCb, LV_EVENT_SHORT_CLICKED, nullptr);
+  lv_obj_add_event_cb(homeHotspot, homeRingHoldCb, LV_EVENT_LONG_PRESSED, nullptr);
 
-  homeRingLayer = lv_obj_create(s);
-  lv_obj_remove_style_all(homeRingLayer);
-  lv_obj_set_size(homeRingLayer, sz, sz);
-  lv_obj_center(homeRingLayer);
-
-  homeNameLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(homeNameLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(homeNameLbl, lv_color_hex(0x9aa5ae), 0);
-  lv_obj_set_style_text_align(homeNameLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(homeNameLbl, LV_ALIGN_TOP_MID, 0, sz * 2 / 10);
-
-  homeCenterLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(homeCenterLbl, &lv_font_montserrat_48, 0);
-  lv_obj_set_style_text_align(homeCenterLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(homeCenterLbl, LV_ALIGN_TOP_MID, 0, sz * 2 / 10 + HOME_NAME_H + HOME_GAP1);
-
-  homeSubLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(homeSubLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(homeSubLbl, lv_color_hex(0xb7c0c8), 0);
-  lv_obj_set_style_text_align(homeSubLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(homeSubLbl, LV_ALIGN_TOP_MID, 0,
-               sz * 2 / 10 + HOME_NAME_H + HOME_GAP1 + HOME_CENTER_H + HOME_GAP2);
-
-  homeModeChip = lv_button_create(s);
-  lv_obj_set_size(homeModeChip, sz * 2 / 5, HOME_CHIP_H);
-  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0,
-               sz * 2 / 10 + HOME_NAME_H + HOME_GAP1 + HOME_CENTER_H + HOME_GAP2 + HOME_SUB_H +
-                   HOME_GAP3);
+  homeModeChip = lv_obj_create(s);
+  lv_obj_remove_style_all(homeModeChip);
+  lv_obj_set_size(homeModeChip, LV_SIZE_CONTENT, P(18));
+  lv_obj_set_style_pad_hor(homeModeChip, P(10), 0);
   lv_obj_set_style_radius(homeModeChip, LV_RADIUS_CIRCLE, 0);
-  homeModeLbl = lv_label_create(homeModeChip);
-  lv_obj_set_style_text_font(homeModeLbl, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_bg_color(homeModeChip, lv_color_hex(C_PILL), 0);
+  lv_obj_set_style_bg_opa(homeModeChip, LV_OPA_COVER, 0);
+  lv_obj_set_ext_click_area(homeModeChip, P(8));
+  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, P(82 - 9));
+  lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(homeModeChip, homeModeChipCb, LV_EVENT_CLICKED, nullptr);
+  homeModeLbl = label(homeModeChip, F().med, C_GREEN);
   lv_obj_center(homeModeLbl);
-  lv_obj_add_event_cb(homeModeChip, modeChipClickedCb, LV_EVENT_CLICKED, nullptr);
-
-  homeErrBanner = lv_label_create(s);
-  lv_label_set_text(homeErrBanner, "evcc unreachable");
-  lv_obj_set_style_text_font(homeErrBanner, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(homeErrBanner, lv_color_hex(0xff5a5a), 0);
-  lv_obj_align(homeErrBanner, LV_ALIGN_CENTER, 0, sz / 5);
-
-  // Touch mirrors the knob on both target boards (D-006): tapping the ring
-  // directly opens the SoC limit editor, same as a long knob press.
-  homeRingTap = lv_obj_create(s);
-  lv_obj_remove_style_all(homeRingTap);
-  lv_obj_set_size(homeRingTap, sz - 2 * ringMargin(), sz - 2 * ringMargin());
-  lv_obj_set_style_radius(homeRingTap, LV_RADIUS_CIRCLE, 0);
-  lv_obj_center(homeRingTap);
-  lv_obj_set_clickable(homeRingTap, true);
-  lv_obj_add_event_cb(homeRingTap, ringTapCb, LV_EVENT_CLICKED, nullptr);
 
   return s;
 }
@@ -296,142 +570,136 @@ lv_obj_t *buildHome() {
 void enterHome() {
   gScreen = SCREEN_HOME;
   refreshHome();
-  lv_screen_load(gScrHome);
+  loadScreen(gScrHome);
   focusOnly(homeHotspot);
 }
 
 // -- Mode picker: rotate previews Aus/Smart/Schnell, press confirms. --------
 
-lv_obj_t *modeHotspot;
-lv_obj_t *modePrevLbl, *modeCurLbl, *modeNextLbl;
-
-void renderModePreview() {
-  int prev = (gModePreview + MODE_COUNT - 1) % MODE_COUNT;
-  int next = (gModePreview + 1) % MODE_COUNT;
-  static char curBuf[32];
-  lv_label_set_text(modePrevLbl, gConfig.label[prev].c_str());
-  snprintf(curBuf, sizeof curBuf, LV_SYMBOL_CHARGE " %s", gConfig.label[gModePreview].c_str());
-  lv_label_set_text(modeCurLbl, curBuf);
-  lv_label_set_text(modeNextLbl, gConfig.label[next].c_str());
-  lv_obj_set_style_text_color(modeCurLbl, lv_color_hex(MODE_COLORS[gModePreview]), 0);
-  const lv_font_t *curFont =
-      strlen(gConfig.label[gModePreview].c_str()) > 6 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
-  lv_obj_set_style_text_font(modeCurLbl, curFont, 0);
-}
-
 void confirmMode() {
-  evccClientSetMode(gModePreview);
+  // Shown at once; the next poll from evcc confirms it. An unchanged mode sends nothing.
+  if (gModePick.edit != gState.mode) {
+    evccClientSetMode(gModePick.edit);
+    gState.mode = gModePick.edit;
+  }
   enterHome();
 }
 
-void modePrevTapCb(lv_event_t *) {
-  gModePreview = (gModePreview + MODE_COUNT - 1) % MODE_COUNT;
+void modeTapCb(lv_event_t *) {
+  int dir = pickerTapDir(gModePick);
+  if (dir == 0) {
+    confirmMode();
+    return;
+  }
   gLastActivity = lv_tick_get();
-  renderModePreview();
-}
-void modeNextTapCb(lv_event_t *) {
-  gModePreview = (gModePreview + 1) % MODE_COUNT;
-  gLastActivity = lv_tick_get();
-  renderModePreview();
-}
-void modeCurTapCb(lv_event_t *) { confirmMode(); }
-
-lv_obj_t *buildMode() {
-  lv_obj_t *s = roundScreen();
-  int sz = SZ();
-
-  modeHotspot = fullHotspot(s);
-
-  lv_obj_t *title = lv_label_create(s);
-  lv_label_set_text(title, "Modus");
-  lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(title, lv_color_hex(0x9aa5ae), 0);
-  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, sz * 2 / 10);
-
-  modePrevLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(modePrevLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(modePrevLbl, lv_color_hex(0x6b7280), 0);
-  lv_obj_align(modePrevLbl, LV_ALIGN_CENTER, 0, -40);
-  lv_obj_add_flag(modePrevLbl, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(modePrevLbl, modePrevTapCb, LV_EVENT_CLICKED, nullptr);
-
-  modeCurLbl = lv_label_create(s);
-  lv_obj_set_style_text_align(modeCurLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_width(modeCurLbl, sz - 2 * ringMargin());
-  lv_obj_align(modeCurLbl, LV_ALIGN_CENTER, 0, 0);
-  lv_obj_add_flag(modeCurLbl, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(modeCurLbl, modeCurTapCb, LV_EVENT_CLICKED, nullptr);
-
-  modeNextLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(modeNextLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(modeNextLbl, lv_color_hex(0x6b7280), 0);
-  lv_obj_align(modeNextLbl, LV_ALIGN_CENTER, 0, 40);
-  lv_obj_add_flag(modeNextLbl, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(modeNextLbl, modeNextTapCb, LV_EVENT_CLICKED, nullptr);
-
-  return s;
+  gModePick.step(dir);
 }
 
-void enterMode(int preview) {
+// Opens at the current mode, then moves dir entries (a turn on Home opens it and steps).
+void enterMode(int dir) {
+  std::vector<std::string> labels(gConfig.label, gConfig.label + MODE_COUNT);
+  gModePick.setItems(labels, currentMode());
   gScreen = SCREEN_MODE;
-  gModePreview = preview;
   gLastActivity = lv_tick_get();
-  renderModePreview();
-  lv_screen_load(gScrMode);
-  focusOnly(modeHotspot);
+  loadScreen(gModePick.scr);
+  focusOnly(gModePick.hotspot);
+  if (dir != 0) gModePick.step(dir);
+}
+
+// -- Loadpoint picker: long press on Home, rotate, press switches (saved). ---
+
+void confirmLoadpoint() {
+  int lp = gLpPick.edit + 1;
+  if (lp == gConfig.loadpoint) {
+    enterHome();
+    return;
+  }
+  // The picker shows only the new loadpoint until its first data is in.
+  gLpSwitchTo = lp;
+  gLpChanged = true;
+  gLastActivity = lv_tick_get();
+  gLpPick.lock();
+}
+
+void lpTapCb(lv_event_t *) {
+  if (gLpSwitchTo) return;
+  int dir = pickerTapDir(gLpPick);
+  if (dir == 0) {
+    confirmLoadpoint();
+    return;
+  }
+  gLastActivity = lv_tick_get();
+  gLpPick.step(dir);
+}
+
+void enterLoadpoints() {
+  if (!gState.valid || gState.lpTitles.empty()) return;
+  gLpPick.setItems(gState.lpTitles, gConfig.loadpoint - 1);
+  gLpSwitchTo = 0;
+  gScreen = SCREEN_LOADPOINT;
+  gLastActivity = lv_tick_get();
+  loadScreen(gLpPick.scr);
+  focusOnly(gLpPick.hotspot);
 }
 
 // -- SoC limit editor: rotate +-5, clamped 0-100% / 0-60kWh, press confirms. --
 
-lv_obj_t *limitHotspot;
-lv_obj_t *limitArc, *limitValueLbl, *limitCaptionLbl;
+lv_obj_t *limitHotspot, *limitArc, *limitSocArc, *limitDot;
+lv_obj_t *limitCaptionLbl, *limitValueLbl, *limitUnitLbl, *limitNowLbl, *limitHintLbl;
 
 void renderLimitPreview() {
-  if (gState.socKnown) {
-    lv_arc_set_range(limitArc, 0, 100);
-    lv_arc_set_value(limitArc, gLimitPreview);
-    lv_label_set_text_fmt(limitValueLbl, "%d %%", gLimitPreview);
-    lv_label_set_text(limitCaptionLbl, LV_SYMBOL_CHARGE " Ladelimit");
-  } else {
-    lv_arc_set_range(limitArc, 0, 60);
-    lv_arc_set_value(limitArc, gLimitPreview);
-    lv_label_set_text_fmt(limitValueLbl, "%d kWh", gLimitPreview);
-    lv_label_set_text(limitCaptionLbl, LV_SYMBOL_CHARGE " Ladeziel");
-  }
+  const EvccState &s = gState;
+  int maxValue = s.socKnown ? 100 : 60;
+  setGauge(limitArc, gLimitPreview / (float)maxValue);
+  moveDot(limitDot, gaugeDeg(gLimitPreview / (float)maxValue));
+
+  bool socShown = s.socKnown && s.connected && !std::isnan(s.carSoc);
+  // Bright green: charged so far, up to the previewed limit; dark green: still to charge.
+  setGauge(limitSocArc, socShown ? fminf(s.carSoc, (float)gLimitPreview) / 100.0f : 0.0f);
+
+  lv_label_set_text(limitCaptionLbl, s.socKnown ? "Ladelimit" : "Ladeziel");
+  lv_label_set_text_fmt(limitValueLbl, "%d", gLimitPreview);
+  lv_label_set_text(limitUnitLbl, s.socKnown ? "%" : "kWh");
+  placeRun(limitValueLbl, limitUnitLbl, 132);
+  if (socShown)
+    lv_label_set_text_fmt(limitNowLbl, "aktuell %d %%", (int)s.carSoc);
+  else
+    lv_label_set_text(limitNowLbl, "");
 }
 
 void confirmLimit() {
-  evccClientSetLimit(gLimitPreview, gState.socKnown);
+  const EvccState &s = gState;
+  int current = s.socKnown ? s.limitPct : s.limitKwh;
+  if (gLimitPreview != current) {
+    evccClientSetLimit(gLimitPreview, s.socKnown);
+    (s.socKnown ? gState.limitPct : gState.limitKwh) = gLimitPreview;
+  }
   enterHome();
 }
 
+void limitTapCb(lv_event_t *) { confirmLimit(); }
+
 lv_obj_t *buildLimit() {
   lv_obj_t *s = roundScreen();
-  int sz = SZ();
 
   limitHotspot = fullHotspot(s);
+  lv_obj_add_event_cb(limitHotspot, limitTapCb, LV_EVENT_CLICKED, nullptr);  // tap = press
 
-  limitArc = lv_arc_create(s);
-  lv_obj_set_clickable(limitArc, false);
-  lv_obj_set_size(limitArc, sz - 2 * ringMargin(), sz - 2 * ringMargin());
-  lv_obj_center(limitArc);
-  lv_arc_set_rotation(limitArc, 270);
-  lv_arc_set_bg_angles(limitArc, 0, 360);
-  lv_obj_set_style_arc_width(limitArc, ringWidth(), LV_PART_MAIN);
-  lv_obj_set_style_arc_color(limitArc, lv_color_hex(0x24303a), LV_PART_MAIN);
-  lv_obj_set_style_arc_width(limitArc, ringWidth(), LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(limitArc, lv_color_hex(0x35c46a), LV_PART_INDICATOR);
-  lv_obj_set_style_arc_opa(limitArc, LV_OPA_TRANSP, LV_PART_KNOB);
-  lv_obj_set_style_bg_opa(limitArc, LV_OPA_TRANSP, LV_PART_KNOB);
+  // 270-degree gauge tracking the live-edited value, plus the charged share on top.
+  limitArc = gaugeArc(s, C_DARKGREEN);
+  limitSocArc = gaugeArc(s, C_GREEN);
+  lv_obj_set_style_arc_opa(limitSocArc, LV_OPA_TRANSP, LV_PART_MAIN);
+  limitDot = ringDot(s, P(16), C_WHITE, C_WHITE, 0);
 
-  limitValueLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(limitValueLbl, &lv_font_montserrat_48, 0);
-  lv_obj_align(limitValueLbl, LV_ALIGN_CENTER, 0, -10);
-
-  limitCaptionLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(limitCaptionLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(limitCaptionLbl, lv_color_hex(0xb7c0c8), 0);
-  lv_obj_align(limitCaptionLbl, LV_ALIGN_CENTER, 0, 30);
+  limitCaptionLbl = label(s, F().small, C_GREY);
+  placeCentered(limitCaptionLbl, 72);
+  limitValueLbl = label(s, F().num60, C_WHITE);
+  limitUnitLbl = label(s, F().unit, C_GREY);
+  limitNowLbl = label(s, F().med, C_WHITE);
+  placeCentered(limitNowLbl, 155);
+  limitHintLbl = label(s, F().small, C_GREY);
+  lv_label_set_text(limitHintLbl, "Dr\xC3\xBC" "cken zum Setzen");
+  placeCentered(limitHintLbl, 175);
 
   return s;
 }
@@ -442,112 +710,110 @@ void enterLimit() {
                                    : (gState.limitKwh >= 0 ? gState.limitKwh : 0);
   gLastActivity = lv_tick_get();
   renderLimitPreview();
-  lv_screen_load(gScrLimit);
+  loadScreen(gScrLimit);
   focusOnly(limitHotspot);
 }
 
 // -- Energy flow: self-sufficiency ring plus grid/home/car/battery rows. ----
 
-lv_obj_t *energyHotspot, *energyRingLayer;
-lv_obj_t *energyHeadlineLbl, *energyCaptionLbl;
-lv_obj_t *energyRows[4];
-lv_obj_t *energyRowNames[4];
-
-lv_obj_t *buildFlowRow(lv_obj_t *parent, const char *name, lv_obj_t **nameLblOut) {
-  lv_obj_t *row = lv_obj_create(parent);
-  lv_obj_remove_style_all(row);
-  lv_obj_set_size(row, SZ() / 2, 24);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t *lbl = lv_label_create(row);
-  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(lbl, lv_color_hex(0x9aa5ae), 0);
-  lv_label_set_text(lbl, name);
-  if (nameLblOut) *nameLblOut = lbl;
-  lv_obj_t *val = lv_label_create(row);
-  lv_obj_set_style_text_font(val, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(val, lv_color_hex(0xffffff), 0);
-  return val;
-}
+lv_obj_t *energyArcs[4], *energyIdleArc;
+lv_obj_t *energyHotspot, *energyPvLbl, *energyPvUnitLbl, *energyCaptionLbl;
+lv_obj_t *energyNames[4], *energyValues[4];
+lv_obj_t *energyPvDot, *energyGridDot, *energyBattDot;
+constexpr float ENERGY_ROW_Y[4] = {106, 126, 145, 165};
 
 void refreshEnergy() {
-  lv_obj_clean(energyRingLayer);
   const EvccState &s = gState;
-  float pvKw = std::isnan(s.pvW) ? 0.0f : s.pvW / 1000.0f;
-  float homeKw = std::isnan(s.homeW) ? 0.0f : s.homeW / 1000.0f;
-  float carKw = std::isnan(s.chargeW) ? 0.0f : s.chargeW / 1000.0f;
-  float demand = homeKw + carKw;
-  float selfSuff = demand > 0.01f ? pvKw / demand : 0.0f;
-  if (selfSuff > 1.0f) selfSuff = 1.0f;
-  drawDashRing(energyRingLayer, selfSuff, 0x35c46a, 0x24303a, ringWidth(), LV_OPA_COVER);
+  // As evcc's energy bar and andig's drawFlow(): self-used solar, battery discharge, grid
+  // import, solar export, each its share of the ring from 12 o'clock, with 2-degree gaps.
+  // evcc signs: grid > 0 is import, battery > 0 is discharge.
+  auto w = [](float v) { return std::isnan(v) ? 0.0f : v; };
+  float pv = w(s.pvW), grid = w(s.gridW), batt = w(s.battW);
+  float out = std::max(-grid, 0.0f);
+  float parts[4] = {std::max(pv - out, 0.0f), std::max(batt, 0.0f), std::max(grid, 0.0f), out};
+  float total = parts[0] + parts[1] + parts[2] + parts[3];
+  showIf(energyIdleArc, total <= 0);  // nothing flows: one grey ring
+  float from = 0;
+  for (int i = 0; i < 4; i++) {
+    float span = total > 0 ? parts[i] / total * 360.0f : 0;
+    showIf(energyArcs[i], span > 4);
+    if (span > 4) lv_arc_set_bg_angles(energyArcs[i], (int)lroundf(from + 2), (int)lroundf(from + span - 2));
+    from += span;
+  }
 
   char kw[16];
   fmtKw(kw, sizeof kw, s.pvW, false);
-  lv_label_set_text_fmt(energyHeadlineLbl, "%s kW", kw);
+  lv_label_set_text(energyPvLbl, kw);
+  placeLegendDot(energyPvDot, energyPvLbl, placeRun(energyPvLbl, energyPvUnitLbl, 85), 85);
+  // The grid's ring colour: grey while importing, yellow while exporting.
+  lv_obj_set_style_bg_color(energyGridDot, lv_color_hex(grid < -50.0f ? C_EXPORT : C_GREY), 0);
 
-  fmtKw(kw, sizeof kw, s.gridW, false);
-  lv_label_set_text_fmt(energyRows[0], "%s kW", kw);
-  fmtKw(kw, sizeof kw, s.homeW, false);
-  lv_label_set_text_fmt(energyRows[1], "%s kW", kw);
-  if (s.connected) {
-    lv_label_set_text_fmt(energyRowNames[2], LV_SYMBOL_DRIVE " %s",
-                           s.vehicleName.empty() ? "Auto" : s.vehicleName.c_str());
-    fmtKw(kw, sizeof kw, s.chargeW, false);
-    lv_label_set_text_fmt(energyRows[2], "%s kW", kw);
-  } else {
-    lv_label_set_text(energyRowNames[2], LV_SYMBOL_DRIVE " Auto");
-    lv_label_set_text(energyRows[2], "--");
+  float watts[4] = {s.gridW, s.homeW, s.connected ? s.chargeW : NAN, s.battW};
+  lv_label_set_text(energyNames[2], s.connected && !s.vehicleName.empty() ? s.vehicleName.c_str() : "Auto");
+  for (int i = 0; i < 4; i++) {
+    // Battery from its own side, as andig/evcc-knob: "+" = charging (evcc's sign is the reverse).
+    fmtKw(kw, sizeof kw, i == 3 ? -watts[i] : watts[i], i == 3);
+    if (std::isnan(watts[i]))
+      lv_label_set_text(energyValues[i], "--");
+    else
+      lv_label_set_text_fmt(energyValues[i], "%s kW", kw);
   }
-  // evcc's battery power is already positive = discharging, matching the display convention.
-  fmtKw(kw, sizeof kw, s.battW, true);
-  lv_label_set_text_fmt(energyRows[3], "%s kW", kw);
 
-  lv_label_set_text_fmt(energyCaptionLbl, "Batterie %d %%", std::isnan(s.battSoc) ? 0 : (int)s.battSoc);
+  bool battery = gConfig.showHomeBatt && !std::isnan(s.battSoc);
+  for (lv_obj_t *o : {energyNames[3], energyValues[3], energyCaptionLbl, energyBattDot}) {
+    if (battery)
+      lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else
+      lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (battery) lv_label_set_text_fmt(energyCaptionLbl, "Batterie %d %%", (int)s.battSoc);
 }
 
+void energyTapCb(lv_event_t *) { enterHome(); }
+
 lv_obj_t *buildEnergy() {
-  lv_obj_t *s = roundScreen();
-  int sz = SZ();
+  lv_obj_t *s = pageScreen(1);
 
+  const uint32_t colors[4] = {C_GREEN, C_BATTERY, C_GREY, C_EXPORT};
+  for (int i = 0; i < 5; i++) {
+    lv_obj_t *a = arcObj(s);
+    lv_obj_set_style_arc_rounded(a, false, LV_PART_MAIN);  // square ends, as in the design
+    lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(a, lv_color_hex(i < 4 ? colors[i] : C_GREY), LV_PART_MAIN);
+    if (i < 4)
+      energyArcs[i] = a;
+    else
+      energyIdleArc = a;
+  }
+  lv_arc_set_bg_angles(energyIdleArc, 2, 358);
   energyHotspot = fullHotspot(s);
+  lv_obj_add_event_cb(energyHotspot, energyTapCb, LV_EVENT_CLICKED, nullptr);
 
-  energyRingLayer = lv_obj_create(s);
-  lv_obj_remove_style_all(energyRingLayer);
-  lv_obj_set_size(energyRingLayer, sz, sz);
-  lv_obj_center(energyRingLayer);
+  energyPvLbl = label(s, F().num36, C_GREEN);
+  energyPvUnitLbl = label(s, F().med, C_GREY);
+  lv_label_set_text(energyPvUnitLbl, "kW Sonne");
 
-  energyHeadlineLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(energyHeadlineLbl, &lv_font_montserrat_28, 0);
-  lv_obj_set_style_text_color(energyHeadlineLbl, lv_color_hex(0x35c46a), 0);
-  lv_obj_set_width(energyHeadlineLbl, sz / 2);
-  lv_obj_set_style_text_align(energyHeadlineLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(energyHeadlineLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10);
+  const char *names[4] = {"Netz", "Zuhause", "Auto", "Batterie"};
+  for (int i = 0; i < 4; i++) {
+    energyNames[i] = label(s, F().med, C_GREY);
+    lv_label_set_text(energyNames[i], names[i]);
+    lv_obj_set_style_text_align(energyNames[i], LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(energyNames[i], LV_ALIGN_TOP_LEFT, P(45), topForBaseline(energyNames[i], ENERGY_ROW_Y[i]));
+    energyValues[i] = label(s, F().med, C_WHITE);
+    lv_obj_set_style_text_align(energyValues[i], LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(energyValues[i], LV_ALIGN_TOP_RIGHT, -(SZ() - P(195)),
+                 topForBaseline(energyValues[i], ENERGY_ROW_Y[i]));
+  }
 
-  lv_obj_t *word = lv_label_create(s);
-  lv_label_set_text(word, "Sonne");
-  lv_obj_set_style_text_font(word, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(word, lv_color_hex(0x9aa5ae), 0);
-  lv_obj_set_width(word, sz / 2);
-  lv_obj_set_style_text_align(word, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(word, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + ENERGY_HEAD_H + ENERGY_ROW_GAP);
+  energyCaptionLbl = label(s, F().small, C_GREY);
+  placeCentered(energyCaptionLbl, 185);
 
-  lv_obj_t *col = lv_obj_create(s);
-  lv_obj_remove_style_all(col);
-  lv_obj_set_size(col, sz / 2,
-                   ENERGY_ROW_COUNT * ENERGY_ROW_H + (ENERGY_ROW_COUNT - 1) * ENERGY_ROW_GAP);
-  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_center(col);
-
-  energyRows[0] = buildFlowRow(col, LV_SYMBOL_CHARGE " Netz", &energyRowNames[0]);
-  energyRows[1] = buildFlowRow(col, LV_SYMBOL_HOME " Zuhause", &energyRowNames[1]);
-  energyRows[2] = buildFlowRow(col, LV_SYMBOL_DRIVE " Auto", &energyRowNames[2]);
-  energyRows[3] = buildFlowRow(col, LV_SYMBOL_BATTERY_FULL " Batterie", &energyRowNames[3]);
-
-  energyCaptionLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(energyCaptionLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(energyCaptionLbl, lv_color_hex(0x9aa5ae), 0);
-  lv_obj_align(energyCaptionLbl, LV_ALIGN_BOTTOM_MID, 0, -(sz * 3 / 10));
+  // Legend dots tie the ring's colours to the text: solar, grid, battery.
+  energyPvDot = dotObj(s, P(LEGEND_DOT), C_GREEN);
+  energyGridDot = dotObj(s, P(LEGEND_DOT), C_GREY);
+  placeLegendDot(energyGridDot, energyNames[0], P(45), ENERGY_ROW_Y[0]);
+  energyBattDot = dotObj(s, P(LEGEND_DOT), C_BATTERY);
+  placeLegendDot(energyBattDot, energyNames[3], P(45), ENERGY_ROW_Y[3]);
 
   return s;
 }
@@ -555,80 +821,78 @@ lv_obj_t *buildEnergy() {
 void enterEnergy() {
   gScreen = SCREEN_ENERGY;
   refreshEnergy();
-  lv_screen_load(gScrEnergy);
+  loadScreen(gScrEnergy);
   focusOnly(energyHotspot);
 }
 
 // -- Plan: 24h hourly ring, departure time, target, charge window. ----------
 
-lv_obj_t *planHotspot, *planRingLayer;
-lv_obj_t *planTitleLbl, *planTargetLbl, *planWindowLbl;
+SegRing planRing;
+lv_obj_t *planHotspot, *planCaptionLbl, *planTimeLbl, *planTargetLbl, *planNoPlanLbl, *planHintLbl;
 
 void refreshPlan() {
-  lv_obj_clean(planRingLayer);
   const EvccState &s = gState;
-  bool error = !s.valid;
+  lv_opa_t opa = s.valid ? LV_OPA_COVER : LV_OPA_50;
+  for (int h = 0; h < PLAN_HOURS; h++) planRing.color(h, s.hasPlan ? C_DARKGREEN : C_SEG, opa);
 
-  for (int h = 0; h < 24; h++) {
-    uint32_t color = s.hasPlan ? 0x1f8a4c : 0x232a30;
-    float from = h / 24.0f + 0.003f;
-    float to = (h + 1) / 24.0f - 0.003f;
-    ringSegment(planRingLayer, from, to, ringWidth(), color, error ? LV_OPA_50 : LV_OPA_COVER);
+  bool plan = s.connected && s.hasPlan;
+  for (lv_obj_t *o : {planCaptionLbl, planTimeLbl, planTargetLbl}) {
+    if (plan)
+      lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else
+      lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_opa(o, opa, 0);
   }
+  if (plan)
+    lv_obj_add_flag(planNoPlanLbl, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_remove_flag(planNoPlanLbl, LV_OBJ_FLAG_HIDDEN);
 
+  // "Kein Plan" is centred on the panel; with the hint below, the two lines are centred together.
   if (!s.connected) {
-    lv_label_set_text(planTitleLbl, "Kein Plan");
-    lv_label_set_text(planTargetLbl, "Auto zum Planen anschliessen");
-    lv_label_set_text(planWindowLbl, "");
-  } else if (!s.hasPlan) {
-    lv_label_set_text(planTitleLbl, "Kein Plan");
-    lv_label_set_text(planTargetLbl, "");
-    lv_label_set_text(planWindowLbl, "");
+    lv_label_set_text(planHintLbl, "Auto zum Planen anschlie\xC3\x9F" "en");
+    placeCentered(planNoPlanLbl, 116);
+    placeCentered(planHintLbl, 146);
   } else {
-    lv_label_set_text_fmt(planTitleLbl, "Abfahrt %s", s.departure.c_str());
-    if (s.socKnown)
-      lv_label_set_text_fmt(planTargetLbl, LV_SYMBOL_CHARGE " Ziel %d %%", s.targetPct);
-    else
-      lv_label_set_text_fmt(planTargetLbl, LV_SYMBOL_CHARGE " Ziel %d kWh", s.targetKwh);
-    if (!s.planWindow.empty())
-      lv_label_set_text_fmt(planWindowLbl, "Zeitfenster %s", s.planWindow.c_str());
-    else
-      lv_label_set_text(planWindowLbl, "");
+    lv_label_set_text(planHintLbl, "");
+    placeCentered(planNoPlanLbl, 130);
   }
-  lv_obj_set_style_text_opa(planTitleLbl, error ? LV_OPA_50 : LV_OPA_COVER, 0);
-  lv_obj_set_style_text_opa(planTargetLbl, error ? LV_OPA_50 : LV_OPA_COVER, 0);
+  if (!plan) return;
+
+  lv_label_set_text(planTimeLbl, s.departure.c_str());
+  char target[24] = "";
+  if (s.socKnown && s.targetPct > 0)
+    snprintf(target, sizeof target, "Ziel %d %%", s.targetPct);
+  else if (!s.socKnown && s.targetKwh > 0)
+    snprintf(target, sizeof target, "Ziel %d kWh", s.targetKwh);
+  if (!s.planWindow.empty())
+    lv_label_set_text_fmt(planTargetLbl, "%s%s%s", target, target[0] ? DOT : "", s.planWindow.c_str());
+  else
+    lv_label_set_text(planTargetLbl, target);
 }
 
+void planTapCb(lv_event_t *) { enterHome(); }
+
 lv_obj_t *buildPlan() {
-  lv_obj_t *s = roundScreen();
-  int sz = SZ();
+  lv_obj_t *s = pageScreen(2);
 
+  planRing.build(s, PLAN_HOURS, 2.0f, false);  // square ends, as in the design
   planHotspot = fullHotspot(s);
+  lv_obj_add_event_cb(planHotspot, planTapCb, LV_EVENT_CLICKED, nullptr);
 
-  planRingLayer = lv_obj_create(s);
-  lv_obj_remove_style_all(planRingLayer);
-  lv_obj_set_size(planRingLayer, sz, sz);
-  lv_obj_center(planRingLayer);
+  planCaptionLbl = label(s, F().small, C_GREY);
+  lv_label_set_text(planCaptionLbl, "Abfahrt");
+  placeCentered(planCaptionLbl, 79);
+  planTimeLbl = label(s, F().num48, C_WHITE);
+  placeCentered(planTimeLbl, 125);
+  planTargetLbl = label(s, F().med, C_WHITE);
+  placeCentered(planTargetLbl, 150);
 
-  planTitleLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(planTitleLbl, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_align(planTitleLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(planTitleLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10);
-
-  planTargetLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(planTargetLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(planTargetLbl, lv_color_hex(0xb7c0c8), 0);
-  lv_obj_set_width(planTargetLbl, sz / 2);
-  lv_label_set_long_mode(planTargetLbl, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_align(planTargetLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(planTargetLbl, LV_ALIGN_TOP_MID, 0, sz * 3 / 10 + PLAN_TITLE_H + PLAN_GAP1);
-
-  planWindowLbl = lv_label_create(s);
-  lv_obj_set_style_text_font(planWindowLbl, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(planWindowLbl, lv_color_hex(0x9aa5ae), 0);
-  lv_obj_set_style_text_align(planWindowLbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(planWindowLbl, LV_ALIGN_TOP_MID, 0,
-               sz * 3 / 10 + PLAN_TITLE_H + PLAN_GAP1 + PLAN_TARGET_H + PLAN_GAP2);
+  planNoPlanLbl = label(s, F().large, C_DIM);
+  lv_label_set_text(planNoPlanLbl, "Kein Plan");
+  placeCentered(planNoPlanLbl, 130);
+  planHintLbl = label(s, F().small, C_GREY);
+  placeCentered(planHintLbl, 160);
 
   return s;
 }
@@ -636,7 +900,7 @@ lv_obj_t *buildPlan() {
 void enterPlan() {
   gScreen = SCREEN_PLAN;
   refreshPlan();
-  lv_screen_load(gScrPlan);
+  loadScreen(gScrPlan);
   focusOnly(planHotspot);
 }
 
@@ -646,10 +910,13 @@ void enterScreen(Screen screen) {
       enterHome();
       break;
     case SCREEN_MODE:
-      enterMode((gState.mode >= 0 && gState.mode < MODE_COUNT) ? gState.mode : MODE_OFF);
+      enterMode(0);
       break;
     case SCREEN_LIMIT:
       enterLimit();
+      break;
+    case SCREEN_LOADPOINT:
+      enterLoadpoints();
       break;
     case SCREEN_ENERGY:
       enterEnergy();
@@ -667,7 +934,8 @@ void uiScreensBegin(const Config &cfg) {
   gGroup = lv_group_create();
 
   gScrHome = buildHome();
-  gScrMode = buildMode();
+  gModePick.build(modeTapCb);
+  gLpPick.build(lpTapCb);
   gScrLimit = buildLimit();
   gScrEnergy = buildEnergy();
   gScrPlan = buildPlan();
@@ -678,6 +946,11 @@ void uiScreensBegin(const Config &cfg) {
 void uiScreensSetState(const EvccState &state, const Config &cfg) {
   gState = state;
   gConfig = cfg;
+  if (gScreen == SCREEN_LOADPOINT && gLpSwitchTo && state.valid && state.loadpoint == gLpSwitchTo) {
+    gLpSwitchTo = 0;
+    enterHome();
+    return;
+  }
   switch (gScreen) {
     case SCREEN_HOME:
       refreshHome();
@@ -689,7 +962,7 @@ void uiScreensSetState(const EvccState &state, const Config &cfg) {
       refreshPlan();
       break;
     default:
-      break;  // Mode/Limit only show the local preview while editing.
+      break;  // Pickers and the limit editor only show the local preview while editing.
   }
 }
 
@@ -699,14 +972,16 @@ void uiScreensHandleRotate(int dir) {
   if (dir == 0) return;
   switch (gScreen) {
     case SCREEN_HOME:
-      enterMode((((gState.mode >= 0 && gState.mode < MODE_COUNT) ? gState.mode : MODE_OFF) + dir +
-                 MODE_COUNT) %
-                MODE_COUNT);
+      if (gState.valid) enterMode(dir);
       break;
     case SCREEN_MODE:
-      gModePreview = (gModePreview + dir + MODE_COUNT) % MODE_COUNT;
       gLastActivity = lv_tick_get();
-      renderModePreview();
+      gModePick.step(dir);
+      break;
+    case SCREEN_LOADPOINT:
+      if (gLpSwitchTo) break;
+      gLastActivity = lv_tick_get();
+      gLpPick.step(dir);
       break;
     case SCREEN_LIMIT:
       gLimitPreview = nextLimitValue(gLimitPreview, dir, gState.socKnown);
@@ -730,9 +1005,12 @@ void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs) {
     case SCREEN_LIMIT:
       confirmLimit();
       break;
+    case SCREEN_LOADPOINT:
+      if (!gLpSwitchTo) confirmLoadpoint();
+      break;
     case SCREEN_ENERGY:
     case SCREEN_PLAN:
-      enterScreen(cycleNext(gScreen));
+      enterHome();
       break;
   }
 }
@@ -740,9 +1018,24 @@ void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs) {
 void uiScreensTick() {
   // Read the clock here: a timestamp taken before the input was handled would be older
   // than gLastActivity, wrap around, and confirm the preview immediately.
-  if (gScreen == SCREEN_MODE && lv_tick_elaps(gLastActivity) > MODE_IDLE_MS) {
-    confirmMode();
-  } else if (gScreen == SCREEN_LIMIT && lv_tick_elaps(gLastActivity) > LIMIT_IDLE_MS) {
-    confirmLimit();
+  uint32_t idle = lv_tick_elaps(gLastActivity);
+  // A picker or the limit editor left alone closes without changing anything; only a press
+  // (or a tap on the centre row) takes the choice.
+  if (gScreen == SCREEN_MODE && idle > PICKER_IDLE_MS) {
+    enterHome();
+  } else if (gScreen == SCREEN_LOADPOINT && gLpSwitchTo && idle > SWITCH_TIMEOUT_MS) {
+    gLpSwitchTo = 0;  // its data never came: show Home anyway
+    enterHome();
+  } else if (gScreen == SCREEN_LOADPOINT && !gLpSwitchTo && idle > PICKER_IDLE_MS) {
+    enterHome();
+  } else if (gScreen == SCREEN_LIMIT && idle > LIMIT_IDLE_MS) {
+    enterHome();  // left alone: closes without writing, as in andig/evcc-knob
   }
+}
+
+bool uiScreensTakeLoadpointChange(int &loadpoint) {
+  if (!gLpChanged) return false;
+  gLpChanged = false;
+  loadpoint = gLpSwitchTo;
+  return true;
 }

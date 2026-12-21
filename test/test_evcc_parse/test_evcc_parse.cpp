@@ -2,6 +2,8 @@
 #include <unity.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <ctime>
 
 #include "config.h"
 #include "evcc_parse.h"
@@ -27,7 +29,7 @@ static void test_parses_modern_shape() {
        "phasesActive": 3, "vehicleSoc": 55.0, "vehicleTitle": "ZOE",
        "limitSoc": 90, "limitEnergy": 0,
        "effectivePlanSoc": 80, "planEnergy": 0,
-       "effectivePlanTime": "2023-03-05T07:00:00Z"}
+       "effectivePlanTime": "2023-03-05T06:00:00Z", "title": "Carport"}
     ]
   })");
 
@@ -52,6 +54,37 @@ static void test_parses_modern_shape() {
   TEST_ASSERT_EQUAL(80, s.targetPct);
   TEST_ASSERT_TRUE(s.hasPlan);
   TEST_ASSERT_EQUAL_STRING("07:00", s.departure.c_str());
+  TEST_ASSERT_EQUAL_STRING("Carport", s.lpTitle.c_str());
+}
+
+static void test_departure_is_shown_in_local_time() {
+  const char *cases[][2] = {{"2026-12-21T06:00:00Z", "07:00"},        // winter, UTC+1
+                            {"2026-07-01T05:30:00Z", "07:30"},        // summer, UTC+2
+                            {"2026-12-21T07:15:00+01:00", "07:15"},   // explicit offset
+                            {"2026-12-21T06:00:00.123Z", "07:00"}};   // fractional seconds
+  for (auto &c : cases) {
+    JsonDocument doc;
+    std::string json = std::string(R"({"loadpoints": [{"connected": true, "effectivePlanTime": ")") +
+                       c[0] + "\"}]}";
+    deserializeJson(doc, json);
+    TEST_ASSERT_EQUAL_STRING(c[1], parseEvccState(doc, testConfig()).departure.c_str());
+  }
+}
+
+static void test_unset_loadpoint_limit_falls_back_to_effective_limit() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"loadpoints": [{"limitSoc": 0, "effectiveLimitSoc": 80}]})");
+  TEST_ASSERT_EQUAL(80, parseEvccState(doc, testConfig()).limitPct);
+}
+
+static void test_lists_all_loadpoint_titles() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"loadpoints": [{"title": "Carport links"}, {}]})");
+  EvccState s = parseEvccState(doc, testConfig());
+  TEST_ASSERT_EQUAL(2, (int)s.lpTitles.size());
+  TEST_ASSERT_EQUAL_STRING("Carport links", s.lpTitles[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("Ladepunkt 2", s.lpTitles[1].c_str());
+  TEST_ASSERT_EQUAL(1, s.loadpoint);
 }
 
 static void test_parses_nested_grid_power() {
@@ -179,7 +212,12 @@ static void test_limit_request_path_rejects_negative_value() {
 }
 
 int main(int argc, char **argv) {
+  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // as on the device
+  tzset();
   UNITY_BEGIN();
+  RUN_TEST(test_departure_is_shown_in_local_time);
+  RUN_TEST(test_lists_all_loadpoint_titles);
+  RUN_TEST(test_unset_loadpoint_limit_falls_back_to_effective_limit);
   RUN_TEST(test_parses_modern_shape);
   RUN_TEST(test_parses_nested_grid_power);
   RUN_TEST(test_soc_unknown_vehicle_reports_energy_limit_instead);
