@@ -487,6 +487,54 @@ int currentMode() { return (gState.mode >= 0 && gState.mode < MODE_COUNT) ? gSta
 // -- Home: SoC ring with a limit marker, mode chip, charge/connection state. --
 
 lv_obj_t *homeGauge, *homeLimitDot;
+
+// Charging: a light band sweeps along the green fill, the ring version of evcc's animated
+// stripes on its charging SoC bar. Only the band's own arc redraws per frame, not the ring.
+constexpr float SWEEP_BAND_DEG = 24;
+constexpr uint32_t SWEEP_MS = 2000, SWEEP_PAUSE_MS = 600;
+lv_obj_t *homeSweepArc = nullptr;
+float gSweepSpan = 0;  // degrees of the gauge (0..270) the band runs over
+bool gSweepWanted = false, gAsleep = false;
+
+void sweepCb(void *, int32_t v) {
+  float head = v / 1000.0f * (gSweepSpan + SWEEP_BAND_DEG);
+  float from = std::max(head - SWEEP_BAND_DEG, 0.0f), to = std::min(head, gSweepSpan);
+  if (to - from < 1) {
+    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_remove_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  lv_arc_set_bg_angles(homeSweepArc, (int)lroundf(from), (int)lroundf(to));
+}
+
+// Runs the sweep while wanted and the display is on; re-targets a running one in place.
+void updateSweep() {
+  if (!homeSweepArc) return;  // screens not built yet (setup mode)
+  bool run = gSweepWanted && !gAsleep;
+  bool running = lv_anim_get(homeSweepArc, sweepCb) != nullptr;
+  if (run && !running) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, homeSweepArc);
+    lv_anim_set_exec_cb(&a, sweepCb);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, SWEEP_MS);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_repeat_delay(&a, SWEEP_PAUSE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
+  } else if (!run) {
+    if (running) lv_anim_delete(homeSweepArc, sweepCb);
+    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// span: the fill's angle (SoC known; at least 5 % so the band shows) or the whole track.
+void setSweep(bool charging, float span) {
+  gSweepWanted = charging;
+  gSweepSpan = std::max(span, 270.0f * 0.05f);
+  updateSweep();
+}
 lv_obj_t *homeTitleLbl, *homeValueLbl, *homeUnitLbl, *homeLine1Lbl, *homeLine2Lbl;
 lv_obj_t *homeModeChip, *homeModeLbl, *homeHotspot;
 
@@ -497,6 +545,7 @@ void refreshHome() {
   if (!s.valid) {
     // Unreachable: no SoC, limit or mode we don't know to be current.
     setGauge(homeGauge, 0.0f);
+    setSweep(false, 0);
     lv_obj_add_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(homeValueLbl, "--");
@@ -513,6 +562,8 @@ void refreshHome() {
 
   bool socShown = s.socKnown && s.connected && !std::isnan(s.carSoc);
   setGauge(homeGauge, socShown ? s.carSoc / 100.0f : 0.0f);
+  setSweep(s.connected && s.charging,
+           socShown ? gaugeDeg(s.carSoc / 100.0f) - gaugeDeg(0.0f) : 270.0f);
   if (socShown && s.limitPct >= 0) {
     lv_obj_remove_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
     moveDot(homeLimitDot, gaugeDeg(s.limitPct / 100.0f));
@@ -567,6 +618,12 @@ lv_obj_t *buildHome() {
   lv_obj_t *s = pageScreen(0);
 
   homeGauge = gaugeArc(gPageRing[0], C_GREEN);
+  homeSweepArc = arcObj(gPageRing[0]);
+  lv_arc_set_rotation(homeSweepArc, 135);
+  lv_obj_set_style_arc_color(homeSweepArc, lv_color_hex(C_WHITE), LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_50, LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_TRANSP, LV_PART_INDICATOR);
+  lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
   homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));
 
   homeTitleLbl = label(s, F().small, C_GREY);
@@ -1007,6 +1064,11 @@ void uiScreensBegin(const Config &cfg) {
   gScrPlan = buildPlan();
 
   enterEnergy();
+}
+
+void uiScreensSetAsleep(bool asleep) {
+  gAsleep = asleep;
+  updateSweep();
 }
 
 void uiScreensSetState(const EvccState &state, const Config &cfg) {

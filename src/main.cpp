@@ -162,6 +162,7 @@ void handleSetupModeLoop(uint32_t now) {
 void wakeDisplay(uint32_t now, const char *why) {
   if (displayAsleep) Serial.printf("display: wake (%s) at %lu ms\n", why, (unsigned long)now);
   displayAsleep = false;
+  uiScreensSetAsleep(false);
   backlightSet(cfg.brightness);
   wakeAt = now;
 }
@@ -280,6 +281,7 @@ void loop() {
   if (webServerTakeSleep() && !displayAsleep) {
     Serial.printf("display: sleep (/sleep) at %lu ms\n", (unsigned long)now);
     displayAsleep = true;
+    uiScreensSetAsleep(true);
     backlightSet(0);
   }
 
@@ -325,6 +327,7 @@ void loop() {
   if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
     Serial.printf("display: sleep (timeout) at %lu ms\n", (unsigned long)now);
     displayAsleep = true;
+    uiScreensSetAsleep(true);
     backlightSet(0);
   }
 

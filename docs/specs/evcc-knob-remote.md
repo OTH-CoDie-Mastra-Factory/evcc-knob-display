@@ -155,6 +155,10 @@ what SoC, towards what limit, in what mode.
 - A 270° gauge around all of the above: bright green up to the live SoC, dark grey track for the rest; a
   small white hollow dot marks the limit on the gauge. Empty on error (no fill at all, since the SoC
   shown then isn't trustworthy).
+- While charging, a light band (white at 50 % over the green) sweeps along the fill from its start to
+  the SoC, ease-in-out, 2 s per pass and a 0.6 s pause, as evcc's animated stripes on a charging SoC
+  bar. With an unknown SoC it runs along the whole track; below 5 % SoC over the first 5 %. It stops
+  when charging stops, on error, and while the display is off.
 
 ### Mode picker (`mode`)
 
