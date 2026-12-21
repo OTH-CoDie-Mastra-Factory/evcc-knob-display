@@ -1,0 +1,5 @@
+# Changes to CI workflows and to the unit tests need Markus's review.
+# Factory agents can change both (GitHub App has workflows write), so these
+# are the files that could quietly weaken the quality gates.
+/.github/ @mheckner
+/test/    @mheckner
