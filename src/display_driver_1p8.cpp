@@ -74,8 +74,12 @@ void displayBegin(const Config &) {
   // never redraws or polls touch.
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lvDisplay = lv_display_create(SCREEN_W, SCREEN_H);
+  // LVGL draws into fast internal RAM (drawing into PSRAM made a full redraw ~4x slower);
+  // PSRAM only if internal RAM is short.
   size_t bufPixels = (size_t)SCREEN_W * 40;
-  drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!drawBuf)
+    drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
   lv_display_set_buffers(lvDisplay, drawBuf, nullptr, bufPixels * sizeof(lv_color_t),
                           LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(lvDisplay, lvglFlushCb);
