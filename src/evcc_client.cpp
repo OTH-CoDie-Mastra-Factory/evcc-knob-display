@@ -142,6 +142,10 @@ bool fetchForecast() {
 
 void publish(EvccState next) {
   next.updatedAt = millis();
+  // Prices from the last forecast, on every state, failed polls included: the Plan ring then
+  // stays, dimmed, instead of vanishing. The plan window comes from the poll itself.
+  for (int i = 0; i < g_hourCount; i++) next.planHours[i] = g_hours[i];
+  next.planHourCount = g_hourCount;
   static bool wasOk = false;
   if (!next.error.empty()) {
     Serial.printf("evcc: %s (rssi %d)\n", next.error.c_str(), (int)WiFi.RSSI());
@@ -208,11 +212,7 @@ void poll() {
   // briefly undo the value the UI already shows. The next poll comes after the write.
   if (g_writeSeq != seqAtStart || g_pendingMode >= 0 || g_pendingLimit >= 0 || g_pendingLoadpoint > 0)
     return;
-  EvccState parsed = parseEvccState(doc, g_cfg);
-  // prices from the last forecast, plan window from this poll
-  for (int i = 0; i < g_hourCount; i++) parsed.planHours[i] = g_hours[i];
-  parsed.planHourCount = g_hourCount;
-  publish(parsed);
+  publish(parseEvccState(doc, g_cfg));
 }
 
 // Sends the POST for a mode change; retries once after logging in if evcc rejects with 401.
