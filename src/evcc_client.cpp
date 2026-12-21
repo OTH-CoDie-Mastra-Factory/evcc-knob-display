@@ -19,6 +19,9 @@ volatile bool g_pendingLimitSocKnown = true;
 volatile uint32_t g_writeSeq = 0;
 volatile int g_pendingLoadpoint = -1;
 TaskHandle_t g_task = nullptr;
+// Grid price forecast for the Plan ring, fetched apart from the poll: it changes at most hourly.
+PlanHour g_hours[PLAN_FORECAST_HOURS];
+int g_hourCount = 0;
 String g_authCookie;
 
 String url(const char *path) { return String(g_cfg.evccUrl.c_str()) + path; }
@@ -92,7 +95,47 @@ void buildStateFilter(JsonDocument &filter) {
     lp["planEnergy"] = true;
     lp["effectivePlanTime"] = true;
     lp["planTime"] = true;
+    lp["planProjectedStart"] = true;
+    lp["planProjectedEnd"] = true;
   }
+}
+
+// "?jq=" value: evcc's jq expressions contain characters that are not allowed in a URL.
+String urlencode(const char *s) {
+  String out;
+  for (; *s; s++) {
+    char ch = *s;
+    if (isalnum((unsigned char)ch) || strchr("-_.~", ch)) {
+      out += ch;
+    } else {
+      char hex[4];
+      snprintf(hex, sizeof hex, "%%%02X", (unsigned char)ch);
+      out += hex;
+    }
+  }
+  return out;
+}
+
+// Fetches the hourly grid price forecast (FORECAST_JQ). The filter keeps only an array, so an
+// evcc without jq support (whole state as an object) leaves nothing behind.
+bool fetchForecast() {
+  HTTPClient http;
+  http.setTimeout(3000);
+  if (!http.begin(url((String("/api/state?jq=") + urlencode(FORECAST_JQ)).c_str()))) return false;
+  http.useHTTP10(true);
+  addAuth(http);
+  int code = http.GET();
+  JsonDocument filter;
+  filter[0] = true;
+  JsonDocument doc;
+  bool ok = code == 200 &&
+            !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter)) &&
+            doc.is<JsonArray>();
+  http.end();
+  Serial.printf("evcc: forecast http %d, %d hours\n", code, ok ? (int)doc.size() : 0);
+  if (!ok) return false;
+  g_hourCount = parseForecastHours(doc, g_hours);
+  return true;
 }
 
 void publish(EvccState next) {
@@ -158,7 +201,11 @@ void poll() {
   // briefly undo the value the UI already shows. The next poll comes after the write.
   if (g_writeSeq != seqAtStart || g_pendingMode >= 0 || g_pendingLimit >= 0 || g_pendingLoadpoint > 0)
     return;
-  publish(parseEvccState(doc, g_cfg));
+  EvccState parsed = parseEvccState(doc, g_cfg);
+  // prices from the last forecast, plan window from this poll
+  for (int i = 0; i < g_hourCount; i++) parsed.planHours[i] = g_hours[i];
+  parsed.planHourCount = g_hourCount;
+  publish(parsed);
 }
 
 // Sends the POST for a mode change; retries once after logging in if evcc rejects with 401.
@@ -219,6 +266,13 @@ void task(void *) {
     if (limit >= 0) {
       g_pendingLimit = -1;
       postLimit(limit, g_pendingLimitSocKnown);
+    }
+    // Forecast every 5 minutes once the clock is set; after a failure again in 1 minute.
+    static uint32_t forecastAt = 0, forecastWait = 0;
+    if (WiFi.status() == WL_CONNECTED && time(nullptr) > 1700000000 &&
+        (forecastAt == 0 || millis() - forecastAt > forecastWait)) {
+      forecastWait = fetchForecast() ? 5 * 60 * 1000 : 60 * 1000;
+      forecastAt = millis() | 1;
     }
     poll();
     // Sleeps until the next poll, or until a write or loadpoint switch wakes it early.

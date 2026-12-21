@@ -13,6 +13,15 @@
 // Handles legacy "result"-wrapped bodies and the top-level batterySoc/batteryPower fallback.
 EvccState parseEvccState(const JsonDocument &doc, const Config &cfg);
 
+// evcc's jq query for the Plan ring: the grid price forecast (15-minute slots) as up to 24
+// hourly averages [hour start, price], from the current hour on. Small, unlike the full forecast.
+constexpr const char *FORECAST_JQ =
+    ".forecast.grid|map(select(.[1]>now))|group_by(.[0]/3600|floor)"
+    "|map([(.[0][0]/3600|floor)*3600,(map(.[2])|add/length)])|.[0:24]";
+
+// Parses the FORECAST_JQ response into out; returns the number of hours (0 if not an array).
+int parseForecastHours(const JsonDocument &doc, PlanHour out[PLAN_FORECAST_HOURS]);
+
 // Resolves an evcc mode name (loadpoint["mode"]) to a Mode index, or -1 if unknown.
 // Legacy "pv"/"minpv" both resolve to MODE_SMART.
 int modeIndex(const char *apiName, const Config &cfg);

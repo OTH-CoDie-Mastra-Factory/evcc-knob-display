@@ -224,10 +224,17 @@ writes it to evcc. Left alone for 3 s, the editor closes without writing. It sta
 **Purpose:** when and to what target the car is planned to charge.
 
 **Elements, centered block:**
-- A 24-segment ring, one segment per hour: dark grey without a plan, dark green with one. All dimmed to
-  50% opacity on error. (Per-hour prices and the planned hours are not fetched yet.)
+- A 24-hour clock ring, as andig/evcc-knob: one segment per hour of the day, midnight on top. From
+  evcc's grid price forecast (the hours from now on, up to 24), averaged per hour: the hours evcc plans
+  to charge in (overlapping `planProjectedStart`..`planProjectedEnd`) bright green, the cheapest third
+  of the price range dark green (every hour when the price is flat), other hours dark grey. Hours
+  without a forecast are not drawn. A white dot on the ring marks the current time. All dimmed to 50%
+  opacity on error.
+- The forecast comes from a separate small request, `/api/state?jq=…` that has evcc average the hours
+  itself, every 5 minutes (1 minute after a failure) once network time (NTP) is set; the 2-second
+  poll leaves the forecast out.
 - With a plan: "Abfahrt" (grey), the departure time large in local time ("07:00"; evcc reports UTC), and
-  the target "Ziel N %" or "Ziel N kWh", followed by " · HH:MM-HH:MM" when a charging window is known.
+  the target "Ziel N %" or "Ziel N kWh", followed by " · HH:MM-HH:MM", evcc's projected charging window, when it is known.
 - Without a plan: "Kein Plan" in placeholder grey, centred on the panel; when no car is connected it is
   followed by "Auto zum Planen anschließen" and the two lines are centred together.
 - Tapping anywhere goes to Home, like a press.

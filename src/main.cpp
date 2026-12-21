@@ -59,6 +59,8 @@ void logConfigSummary(const Config &cfg) {
 void connectWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPass.c_str());
+  // Network time for the Plan ring's hours and its now-dot; keeps the Central European TZ.
+  configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org");
   Serial.printf("WiFi: connecting to %s...\n", cfg.wifiSsid.c_str());
 
   uint32_t start = millis();

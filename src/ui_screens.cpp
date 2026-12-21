@@ -11,6 +11,8 @@
 
 #include "evcc_client.h"
 #include "icons/icons.h"
+#include "plan_ring.h"
+#include <ctime>
 #include "ui_style.h"
 
 using namespace ui;
@@ -876,12 +878,27 @@ void enterEnergy() {
 // -- Plan: 24h hourly ring, departure time, target, charge window. ----------
 
 SegRing planRing;
+lv_obj_t *planNowDot;
 lv_obj_t *planHotspot, *planCaptionLbl, *planTimeLbl, *planTargetLbl, *planNoPlanLbl, *planHintLbl;
 
 void refreshPlan() {
   const EvccState &s = gState;
   lv_opa_t opa = s.valid ? LV_OPA_COVER : LV_OPA_50;
-  for (int h = 0; h < PLAN_HOURS; h++) planRing.color(h, s.hasPlan ? C_DARKGREEN : C_SEG, opa);
+  // andig's 24 h clock, midnight on top (segment h = hour h): the hours evcc plans to charge in
+  // bright green, the cheapest third of the price range dark green (all hours with a flat
+  // price), other hours grey; hours without a price forecast are not drawn.
+  PlanColor colors[24];
+  planRingColors(s.planHours, s.planHourCount, s.planFrom, s.planTo, colors);
+  for (int h = 0; h < PLAN_HOURS; h++) {
+    showIf(planRing.seg[h], colors[h] != PLAN_NONE);
+    planRing.color(h, colors[h] == PLAN_PLANNED ? C_GREEN : colors[h] == PLAN_CHEAP ? C_DARKGREEN : C_SEG, opa);
+  }
+  // White dot at the current time, once the clock is set.
+  time_t now = time(nullptr);
+  struct tm local;
+  bool clock = now > 1700000000 && localtime_r(&now, &local);
+  showIf(planNowDot, clock);
+  if (clock) moveDot(planNowDot, (local.tm_hour * 60 + local.tm_min) / 4.0f - 90);
 
   bool plan = s.connected && s.hasPlan;
   for (lv_obj_t *o : {planCaptionLbl, planTimeLbl, planTargetLbl}) {
@@ -925,6 +942,7 @@ lv_obj_t *buildPlan() {
   lv_obj_t *s = pageScreen(2);
 
   planRing.build(gPageRing[2], PLAN_HOURS, 2.0f, false);  // square ends, as in the design
+  planNowDot = ringDot(gPageRing[2], P(6), C_WHITE, C_WHITE, 0);
   planHotspot = fullHotspot(s);
   lv_obj_add_event_cb(planHotspot, planTapCb, LV_EVENT_CLICKED, nullptr);
 
