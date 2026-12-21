@@ -119,6 +119,7 @@ String urlencode(const char *s) {
 // Fetches the hourly grid price forecast (FORECAST_JQ). The filter keeps only an array, so an
 // evcc without jq support (whole state as an object) leaves nothing behind.
 bool fetchForecast() {
+  uint32_t t0 = millis();
   HTTPClient http;
   http.setTimeout(3000);
   if (!http.begin(url((String("/api/state?jq=") + urlencode(FORECAST_JQ)).c_str()))) return false;
@@ -132,7 +133,8 @@ bool fetchForecast() {
             !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter)) &&
             doc.is<JsonArray>();
   http.end();
-  Serial.printf("evcc: forecast http %d, %d hours\n", code, ok ? (int)doc.size() : 0);
+  Serial.printf("evcc: forecast http %d, %d hours, %lu ms\n", code, ok ? (int)doc.size() : 0,
+                (unsigned long)(millis() - t0));
   if (!ok) return false;
   g_hourCount = parseForecastHours(doc, g_hours);
   return true;
@@ -147,6 +149,11 @@ void publish(EvccState next) {
     Serial.printf("evcc: ok (rssi %d)\n", (int)WiFi.RSSI());
   }
   wasOk = next.error.empty();
+  static bool hadData = false;
+  if (wasOk && !hadData) {
+    hadData = true;
+    Serial.printf("evcc: first data %lu ms after boot\n", (unsigned long)millis());
+  }
   xSemaphoreTake(g_lock, portMAX_DELAY);
   g_state = next;
   xSemaphoreGive(g_lock);
@@ -274,7 +281,10 @@ void task(void *) {
       forecastWait = fetchForecast() ? 5 * 60 * 1000 : 60 * 1000;
       forecastAt = millis() | 1;
     }
+    uint32_t pollAt = millis();
     poll();
+    if (millis() - pollAt > 1000)
+      Serial.printf("evcc: slow poll, %lu ms\n", (unsigned long)(millis() - pollAt));
     // Sleeps until the next poll, or until a write or loadpoint switch wakes it early.
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(g_cfg.pollMs));
   }

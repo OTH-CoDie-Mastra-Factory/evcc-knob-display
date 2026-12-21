@@ -10,6 +10,7 @@
 // reopen setup mode (WiFi failing for 3 minutes, or the knob button held 5 seconds).
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_sntp.h>
 #include <lvgl.h>
 
 #include "config.h"
@@ -60,6 +61,8 @@ void connectWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPass.c_str());
   // Network time for the Plan ring's hours and its now-dot; keeps the Central European TZ.
+  sntp_set_time_sync_notification_cb(
+      [](struct timeval *) { Serial.printf("clock: set by NTP at %lu ms\n", (unsigned long)millis()); });
   configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org");
   Serial.printf("WiFi: connecting to %s...\n", cfg.wifiSsid.c_str());
 
@@ -156,7 +159,8 @@ void handleSetupModeLoop(uint32_t now) {
   }
 }
 
-void wakeDisplay(uint32_t now) {
+void wakeDisplay(uint32_t now, const char *why) {
+  if (displayAsleep) Serial.printf("display: wake (%s) at %lu ms\n", why, (unsigned long)now);
   displayAsleep = false;
   backlightSet(cfg.brightness);
   wakeAt = now;
@@ -271,7 +275,12 @@ void loop() {
   }
 
   if (webServerTakeWake()) {
-    wakeDisplay(now);
+    wakeDisplay(now, "/wake");
+  }
+  if (webServerTakeSleep() && !displayAsleep) {
+    Serial.printf("display: sleep (/sleep) at %lu ms\n", (unsigned long)now);
+    displayAsleep = true;
+    backlightSet(0);
   }
 
   int steps = knobTakeSteps();
@@ -284,7 +293,7 @@ void loop() {
     lastActivity = now;
     if (displayAsleep) {
       // First input after sleep just wakes the display, it doesn't act on the turn.
-      wakeDisplay(now);
+      wakeDisplay(now, "knob");
     } else {
       int dir = steps > 0 ? 1 : -1;
       for (int i = 0; i < abs(steps); i++) {
@@ -296,7 +305,7 @@ void loop() {
   if (pressed) {
     lastActivity = now;
     if (displayAsleep) {
-      wakeDisplay(now);
+      wakeDisplay(now, "button");
     } else {
       uiScreensHandlePress(true, pressDurationMs);
     }
@@ -305,7 +314,7 @@ void loop() {
   // Touch counts as activity too: LVGL tracks the last input on any input device.
   if (lv_display_get_inactive_time(nullptr) < 50) {
     lastActivity = now;
-    if (displayAsleep) wakeDisplay(now);
+    if (displayAsleep) wakeDisplay(now, "touch");
   }
 
   uiScreensTick();
@@ -314,6 +323,7 @@ void loop() {
 
   bool wakeHeld = wakeHoldActive(wakeAt, now, wakeHoldMs(cfg.wakeMinutes));
   if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
+    Serial.printf("display: sleep (timeout) at %lu ms\n", (unsigned long)now);
     displayAsleep = true;
     backlightSet(0);
   }

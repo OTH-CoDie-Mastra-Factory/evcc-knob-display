@@ -12,7 +12,8 @@ on Home for the limit, long press to switch loadpoint), shared across two round 
 (2.1" and 1.8"). Connects to WiFi, polls evcc directly over its REST API (no Home Assistant), and
 mirrors every knob action (rotate / short press / long press) with touch.
 On-device text is German, matching evcc's own terminology. A small LAN-only web server lets
-another device (e.g. a motion sensor) wake the display with `GET/POST /wake`, and a settings
+another device (e.g. a motion sensor) wake the display with `GET/POST /wake` (`GET/POST /sleep`
+turns it off at once, e.g. to test a wake), and a settings
 page at `/` lets you change how long the display stays awake after a wake (default 10 minutes,
 persisted across reboots). Without a wake, the display turns off after 10 minutes without knob or
 touch input. A fresh (or reset) device, or one that can't reach its stored WiFi,
@@ -251,7 +252,7 @@ attached:
 - `src/display_driver_2p1.cpp` — ELECROW 2.1" ST7701 RGB panel + LVGL bring-up
 - `src/display_driver_1p8.cpp` — ESP32-S3 1.8" ST77916 QSPI panel + LVGL bring-up
 - `src/ui_screens.h` / `ui_screens.cpp` — the 5 LVGL screens (Home / Mode / Limit / Energy flow / Plan), driven by `EvccState`/`Config` and the screen-nav FSM; touch mirrors every knob action
-- `src/web_server.h` / `web_server.cpp` — LAN-only `/wake` endpoint and settings page, plus the captive-portal setup page served while setup mode is active; settings changes are persisted via the unified settings store
+- `src/web_server.h` / `web_server.cpp` — LAN-only `/wake` and `/sleep` endpoints and settings page, plus the captive-portal setup page served while setup mode is active; settings changes are persisted via the unified settings store
 - `src/main.cpp` — wires everything together for the real firmware, including setup-mode entry/exit orchestration
 
 ## Engineering rules

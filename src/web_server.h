@@ -16,6 +16,8 @@ void webServerHandle();
 
 // Returns true once if GET/POST /wake was hit since the last call, and clears the latch.
 bool webServerTakeWake();
+// True once after a GET/POST /sleep: turn the display off now.
+bool webServerTakeSleep();
 
 // Switches the server between normal operation (settings page at "/") and setup mode
 // (captive-portal setup page at "/", DNS redirect for captive-portal probes). Call after
