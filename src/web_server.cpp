@@ -58,9 +58,11 @@ String renderSetupPage(const std::string &error = "") {
   return html;
 }
 
-void handleRoot() { g_server.send(200, "text/html", renderPage()); }
-
-void handleSetupRoot() { g_server.send(200, "text/html", renderSetupPage(g_setupError)); }
+// WebServer uses the first handler registered for a path, so "/" is registered once and
+// picks the page here instead of being re-registered when setup mode opens/closes.
+void handleRoot() {
+  g_server.send(200, "text/html", g_setupMode ? renderSetupPage(g_setupError) : renderPage());
+}
 
 void handleWake() {
   g_wakeLatch = true;
@@ -83,6 +85,11 @@ void handleSettings() {
 }
 
 void handleSetup() {
+  if (!g_setupMode) {
+    g_server.send(404, "text/plain", "Not found");
+    return;
+  }
+
   SetupFormInput in;
   in.ssid = g_server.arg("ssid").c_str();
   in.wifiPass = g_server.arg("wifiPass").c_str();
@@ -124,6 +131,7 @@ void webServerBegin(Config &cfg) {
   g_server.on("/wake", HTTP_GET, handleWake);
   g_server.on("/wake", HTTP_POST, handleWake);
   g_server.on("/settings", HTTP_POST, handleSettings);
+  g_server.on("/setup", HTTP_POST, handleSetup);
   g_server.begin();
 }
 
@@ -144,13 +152,10 @@ void webServerSetSetupMode(bool active) {
 
   if (active) {
     g_setupError.clear();
-    g_server.on("/", HTTP_GET, handleSetupRoot);
-    g_server.on("/setup", HTTP_POST, handleSetup);
     g_server.onNotFound(handleCaptivePortalRedirect);
     g_dnsServer.start(53, "*", IPAddress(192, 168, 4, 1));
   } else {
     g_dnsServer.stop();
-    g_server.on("/", HTTP_GET, handleRoot);
     g_server.onNotFound([]() { g_server.send(404, "text/plain", "Not found"); });
   }
 }

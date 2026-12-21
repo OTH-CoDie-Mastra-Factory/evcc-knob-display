@@ -71,6 +71,7 @@ void buildStateFilter(JsonDocument &filter) {
     root["battery"]["power"] = true;
     root["homePower"] = true;
     root["gridPower"] = true;
+    root["grid"]["power"] = true;
     JsonObject lp = root["loadpoints"].add<JsonObject>();
     lp["chargePower"] = true;
     lp["charging"] = true;
@@ -90,9 +91,13 @@ void buildStateFilter(JsonDocument &filter) {
 
 void publish(EvccState next) {
   next.updatedAt = millis();
+  static bool wasOk = false;
   if (!next.error.empty()) {
-    Serial.printf("evcc: %s\n", next.error.c_str());
+    Serial.printf("evcc: %s (rssi %d)\n", next.error.c_str(), (int)WiFi.RSSI());
+  } else if (!wasOk) {
+    Serial.printf("evcc: ok (rssi %d)\n", (int)WiFi.RSSI());
   }
+  wasOk = next.error.empty();
   xSemaphoreTake(g_lock, portMAX_DELAY);
   g_state = next;
   xSemaphoreGive(g_lock);
@@ -110,7 +115,9 @@ void poll() {
 
   HTTPClient http;
   http.setTimeout(3000);
-  if (!http.begin(url("/api/state"))) {
+  // The forecast is ~90% of evcc's state (60+ KB) and unused here; downloading it on every
+  // poll stalls the network stack. evcc versions without jq support ignore the parameter.
+  if (!http.begin(url("/api/state?jq=del(.forecast)"))) {
     next.error = "invalid evcc URL";
     publish(next);
     return;

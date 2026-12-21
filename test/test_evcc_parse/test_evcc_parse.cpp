@@ -54,6 +54,12 @@ static void test_parses_modern_shape() {
   TEST_ASSERT_EQUAL_STRING("07:00", s.departure.c_str());
 }
 
+static void test_parses_nested_grid_power() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"grid": {"name": "my_grid", "power": 1827.16}, "loadpoints": [{}]})");
+  TEST_ASSERT_EQUAL_FLOAT(1827.16f, parseEvccState(doc, testConfig()).gridW);
+}
+
 static void test_soc_unknown_vehicle_reports_energy_limit_instead() {
   JsonDocument doc;
   deserializeJson(doc, R"({
@@ -175,6 +181,7 @@ static void test_limit_request_path_rejects_negative_value() {
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_parses_modern_shape);
+  RUN_TEST(test_parses_nested_grid_power);
   RUN_TEST(test_soc_unknown_vehicle_reports_energy_limit_instead);
   RUN_TEST(test_no_active_plan_has_no_departure);
   RUN_TEST(test_parses_legacy_result_wrapped_shape_with_flat_battery);

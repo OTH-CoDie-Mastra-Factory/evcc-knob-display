@@ -737,10 +737,12 @@ void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs) {
   }
 }
 
-void uiScreensTick(uint32_t nowMs) {
-  if (gScreen == SCREEN_MODE && nowMs - gLastActivity > MODE_IDLE_MS) {
+void uiScreensTick() {
+  // Read the clock here: a timestamp taken before the input was handled would be older
+  // than gLastActivity, wrap around, and confirm the preview immediately.
+  if (gScreen == SCREEN_MODE && lv_tick_elaps(gLastActivity) > MODE_IDLE_MS) {
     confirmMode();
-  } else if (gScreen == SCREEN_LIMIT && nowMs - gLastActivity > LIMIT_IDLE_MS) {
+  } else if (gScreen == SCREEN_LIMIT && lv_tick_elaps(gLastActivity) > LIMIT_IDLE_MS) {
     confirmLimit();
   }
 }

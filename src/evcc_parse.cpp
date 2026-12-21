@@ -60,7 +60,9 @@ EvccState parseEvccState(const JsonDocument &doc, const Config &cfg) {
   next.mode = modeIndex(lp["mode"] | "", cfg);
 
   next.homeW = num(root["homePower"]);
-  next.gridW = num(root["gridPower"]);
+  // Newer evcc reports grid power as grid.power instead of gridPower.
+  JsonObjectConst grid = root["grid"];
+  next.gridW = !grid.isNull() ? num(grid["power"]) : num(root["gridPower"]);
   next.vehicleName = lp["vehicleTitle"] | "";
   next.socKnown = !(next.connected && lp["vehicleSoc"].isNull());
   next.limitPct = lp["limitSoc"].is<int>() ? lp["limitSoc"].as<int>() : -1;

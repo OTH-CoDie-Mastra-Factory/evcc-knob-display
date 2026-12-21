@@ -22,9 +22,8 @@
 
 #define LV_DEF_REFR_PERIOD 33
 
-#define LV_TICK_CUSTOM 1
-#define LV_TICK_CUSTOM_INCLUDE "Arduino.h"
-#define LV_TICK_CUSTOM_SYS_TIME_EXPR (millis())
+// The tick source is set at runtime with lv_tick_set_cb() in the display drivers
+// (LVGL 8's LV_TICK_CUSTOM no longer exists in LVGL 9).
 
 #define LV_DPI_DEF 150
 

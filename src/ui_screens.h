@@ -28,4 +28,4 @@ void uiScreensHandleRotate(int dir);
 void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs);
 
 // Drives the 3s-idle auto-confirm on the Mode picker and SoC limit editor.
-void uiScreensTick(uint32_t nowMs);
+void uiScreensTick();
