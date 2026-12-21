@@ -244,7 +244,8 @@ writes it to evcc. Left alone for 3 s, the editor closes without writing. It sta
 - Tapping anywhere goes to Home, like a press.
 
 **Display timeout:** the screen turns off after 10 minutes without knob or touch input; knob or touch
-input wakes it.
+input wakes it. While off, the panel shows all black (backlight off too), so no still image stays on it;
+on wake the picture is redrawn before the backlight comes on, and the waking touch does nothing else.
 
 ## Acceptance criteria
 
