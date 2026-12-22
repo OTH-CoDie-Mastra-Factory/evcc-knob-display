@@ -248,6 +248,7 @@ attached:
 - `src/knob.h` / `knob.cpp` — per-board rotary encoder + button driver (quadrature + expander button on 2.1", dual-pulse with no button on 1.8"), the boot-time factory-reset hold check, and non-blocking button-down polling for the setup-mode long-press
 - `src/board_io.h` / `board_io.cpp` — PCF8574 I2C expander wrapper for the 2.1" board's touch reset/LCD power/LCD reset/button lines
 - `src/touch_cst8xx.h` / `touch_cst8xx.cpp` — shared I2C driver for the CST8xx-family touch controllers used by both boards
+- `src/haptics.h` / `haptics.cpp` — haptic feedback through a DRV2605 driver where the board has one (the 1.8"); probed at boot, a no-op elsewhere. `src/haptic_gate.h` is its native-tested tick rate limit
 - `src/display.h` / `display_common.cpp` — shared pre-UI screens (setup mode, WiFi-failed) and the `displayBegin`/`backlightSet` interface each board driver implements
 - `src/display_driver_2p1.cpp` — ELECROW 2.1" ST7701 RGB panel + LVGL bring-up
 - `src/display_driver_1p8.cpp` — ESP32-S3 1.8" ST77916 QSPI panel + LVGL bring-up

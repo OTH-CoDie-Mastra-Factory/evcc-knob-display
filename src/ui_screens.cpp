@@ -11,6 +11,7 @@
 
 #include "evcc_client.h"
 #include "icons/icons.h"
+#include "haptics.h"
 #include "knob.h"
 #include "plan_ring.h"
 #include <ctime>
@@ -359,7 +360,12 @@ struct Picker {
   // One entry up (-1) or down (+1); stops at the ends, as andig's list does.
   void step(int dir) {
     int next = std::min(std::max(edit + dir, 0), count - 1);
-    if (next == edit || locked) return;
+    if (locked) return;
+    if (next == edit) {
+      hapticPlay(HAPTIC_BUMP);  // first or last entry
+      return;
+    }
+    hapticPlay(HAPTIC_TICK);
     edit = next;
     animFrom = pos;
     lv_anim_delete(this, nullptr);
@@ -500,7 +506,12 @@ void swipeCb(lv_event_t *) {
   lv_indev_wait_release(indev);  // no tap on release
   if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
   Screen next = pageAfterSwipe(gScreen, dir == LV_DIR_LEFT ? 1 : -1);
-  if (next == gScreen) return;
+  if (next == gScreen) {
+    // Past the first or last page: a bump (other screens don't swipe at all).
+    if (gScreen == SCREEN_HOME || gScreen == SCREEN_ENERGY || gScreen == SCREEN_PLAN)
+      hapticPlay(HAPTIC_BUMP);
+    return;
+  }
   gSlide = dir == LV_DIR_LEFT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
   // Rings are the expensive part of a redraw: only text and dots slide, the new page's ring
   // appears once the slide is over (pageLoadedCb).
@@ -716,6 +727,7 @@ void enterHome() {
 // -- Mode picker: rotate previews Aus/Smart/Schnell, press confirms. --------
 
 void confirmMode() {
+  hapticPlay(HAPTIC_CLICK);
   // Shown at once; the next poll from evcc confirms it. An unchanged mode sends nothing.
   if (gModePick.edit != gState.mode) {
     evccClientSetMode(gModePick.edit);
@@ -748,6 +760,7 @@ void enterMode(int dir) {
 // -- Loadpoint picker: long press on Home, rotate, press switches (saved). ---
 
 void confirmLoadpoint() {
+  hapticPlay(HAPTIC_CLICK);
   int lp = gLpPick.edit + 1;
   if (lp == gConfig.loadpoint) {
     enterHome();
@@ -773,6 +786,7 @@ void lpTapCb(lv_event_t *) {
 
 void enterLoadpoints() {
   if (!gState.valid || gState.lpTitles.empty()) return;
+  hapticPlay(HAPTIC_CLICK);  // the long press was recognised
   gLpPick.setItems(gState.lpTitles, gConfig.loadpoint - 1);
   gLpSwitchTo = 0;
   gScreen = SCREEN_LOADPOINT;
@@ -807,6 +821,7 @@ void renderLimitPreview() {
 }
 
 void confirmLimit() {
+  hapticPlay(HAPTIC_CLICK);
   const EvccState &s = gState;
   int current = s.socKnown ? s.limitPct : s.limitKwh;
   if (gLimitPreview != current) {
@@ -1179,11 +1194,14 @@ void uiScreensHandleRotate(int dir) {
       gLastActivity = lv_tick_get();
       gLpPick.step(dir);
       break;
-    case SCREEN_LIMIT:
-      gLimitPreview = nextLimitValue(gLimitPreview, dir, gState.socKnown);
+    case SCREEN_LIMIT: {
+      int next = nextLimitValue(gLimitPreview, dir, gState.socKnown);
+      hapticPlay(next == gLimitPreview ? HAPTIC_BUMP : HAPTIC_TICK);  // bump at 0 / 100 %
+      gLimitPreview = next;
       gLastActivity = lv_tick_get();
       renderLimitPreview();
       break;
+    }
     default:
       break;  // Energy flow / Plan don't respond to rotation.
   }

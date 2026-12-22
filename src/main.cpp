@@ -17,6 +17,7 @@
 #include "display.h"
 #include "evcc_client.h"
 #include "evcc_state.h"
+#include "haptics.h"
 #include "knob.h"
 #include "mode_fsm.h"
 #include "settings_codec.h"
@@ -178,6 +179,7 @@ void setup() {
   tzset();
 
   displayBegin(cfg);
+  hapticsBegin();  // on the touch I2C bus, started by displayBegin()
 
   bool factoryReset = knobFactoryResetHeld(FACTORY_RESET_HOLD_MS);
   if (factoryReset) {
