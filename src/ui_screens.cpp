@@ -11,6 +11,7 @@
 
 #include "evcc_client.h"
 #include "icons/icons.h"
+#include "knob.h"
 #include "plan_ring.h"
 #include <ctime>
 #include "ui_style.h"
@@ -429,7 +430,57 @@ void enterScreen(Screen screen);
 lv_screen_load_anim_t gSlide = LV_SCREEN_LOAD_ANIM_NONE;
 constexpr uint32_t SLIDE_MS = 400;  // slow enough to read as motion at the panel's ~6 frames/s
 
+// Page dots: one fixed set on the top layer for Home, Energy flow and Plan. They stay in place;
+// during a slide the highlight moves from the old dot to the new one (white <-> grey).
+lv_obj_t *gDots[3];
+int gDotFrom = -1, gDotTo = -1;  // highlighted dot before / after the current load, -1 = none
+
+void dotFadeCb(void *, int32_t v) {
+  for (int i = 0; i < 3; i++) {
+    lv_color_t c = lv_color_hex(C_DIM);
+    if (i == gDotTo) c = lv_color_mix(lv_color_hex(C_WHITE), lv_color_hex(C_DIM), (uint8_t)v);
+    else if (i == gDotFrom) c = lv_color_mix(lv_color_hex(C_DIM), lv_color_hex(C_WHITE), (uint8_t)v);
+    lv_obj_set_style_bg_color(gDots[i], c, 0);
+  }
+}
+
+void buildPageDots() {
+  for (int i = 0; i < 3; i++) {
+    gDots[i] = dotObj(lv_layer_top(), P(5), C_DIM);
+    lv_obj_align(gDots[i], LV_ALIGN_TOP_MID, P((i - 1) * 10), P(204) - P(5) / 2);
+    lv_obj_add_flag(gDots[i], LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// Shows the dots on the three pages (hidden elsewhere) and moves the highlight to gScreen's.
+void updatePageDots(bool slide) {
+  bool page = gScreen == SCREEN_HOME || gScreen == SCREEN_ENERGY || gScreen == SCREEN_PLAN;
+  for (lv_obj_t *d : gDots) {
+    if (page)
+      lv_obj_remove_flag(d, LV_OBJ_FLAG_HIDDEN);
+    else
+      lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+  }
+  int to = page ? (gScreen == SCREEN_ENERGY ? 1 : gScreen == SCREEN_PLAN ? 2 : 0) : -1;
+  lv_anim_delete(gDots, dotFadeCb);
+  gDotFrom = slide ? gDotTo : -1;
+  gDotTo = to;
+  if (!page) return;
+  if (gDotFrom < 0 || gDotFrom == gDotTo) {
+    dotFadeCb(nullptr, 255);
+    return;
+  }
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, gDots);
+  lv_anim_set_exec_cb(&a, dotFadeCb);
+  lv_anim_set_values(&a, 0, 255);
+  lv_anim_set_duration(&a, SLIDE_MS);
+  lv_anim_start(&a);
+}
+
 void loadScreen(lv_obj_t *scr) {
+  updatePageDots(gSlide != LV_SCREEN_LOAD_ANIM_NONE);
   if (gSlide != LV_SCREEN_LOAD_ANIM_NONE)
     lv_screen_load_anim(scr, gSlide, SLIDE_MS, 0, false);
   else
@@ -475,10 +526,6 @@ lv_obj_t *pageScreen(int index) {
   lv_obj_remove_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
   gPageRing[index] = ring;
   lv_obj_add_event_cb(s, pageLoadedCb, LV_EVENT_SCREEN_LOADED, ring);
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t *d = dotObj(s, P(5), i == index ? C_WHITE : C_DIM);
-    lv_obj_align(d, LV_ALIGN_TOP_MID, P((i - 1) * 10), P(204) - P(5) / 2);
-  }
   return s;
 }
 
@@ -1062,6 +1109,7 @@ void uiScreensBegin(const Config &cfg) {
   gScrLimit = buildLimit();
   gScrEnergy = buildEnergy();
   gScrPlan = buildPlan();
+  buildPageDots();  // before the sleep layer (gBlank), which must cover them
 
   enterEnergy();
 }
@@ -1170,7 +1218,11 @@ void uiScreensTick() {
   // A picker or the limit editor left alone closes without changing anything; only a press
   // (or a tap on the centre row) takes the choice.
   if (gScreen == SCREEN_MODE && idle > PICKER_IDLE_MS) {
-    enterHome();
+    // Without a press (1.8"), turning is enough: the chosen mode is taken when the picker closes.
+    if (KNOB_HAS_PRESS)
+      enterHome();
+    else
+      confirmMode();
   } else if (gScreen == SCREEN_LOADPOINT && gLpSwitchTo && idle > SWITCH_TIMEOUT_MS) {
     gLpSwitchTo = 0;  // its data never came: show Home anyway
     enterHome();

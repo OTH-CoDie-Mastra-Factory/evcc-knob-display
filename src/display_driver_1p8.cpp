@@ -44,12 +44,18 @@ void lvglFlushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *pxMap) {
 }
 
 void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
+  // On release the controller reports no position (0, 0): keep the last pressed point, so a
+  // tap is handled where the finger was (LVGL's click comes on release).
+  static lv_point_t last = {SCREEN_W / 2, SCREEN_H / 2};
   TouchPoint pt = touchCst8xxRead();
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-  // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
-  // in its own frame, so touch gets the same mirroring as the pixels.
-  data->point.x = SCREEN_W - 1 - pt.x;
-  data->point.y = SCREEN_H - 1 - pt.y;
+  if (pt.pressed) {
+    // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
+    // in its own frame, so touch gets the same mirroring as the pixels.
+    last.x = SCREEN_W - 1 - pt.x;
+    last.y = SCREEN_H - 1 - pt.y;
+  }
+  data->point = last;
 }
 
 }  // namespace

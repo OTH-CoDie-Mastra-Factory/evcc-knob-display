@@ -62,10 +62,16 @@ void lvglFlushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *pxMap) {
 }
 
 void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
+  // On release keep the last pressed point: the click (on release) is handled where the finger
+  // was, not at whatever position the controller reports with no finger.
+  static lv_point_t last = {0, 0};
   TouchPoint pt = touchCst8xxRead();
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-  data->point.x = pt.x;
-  data->point.y = pt.y;
+  if (pt.pressed) {
+    last.x = pt.x;
+    last.y = pt.y;
+  }
+  data->point = last;
 }
 
 }  // namespace

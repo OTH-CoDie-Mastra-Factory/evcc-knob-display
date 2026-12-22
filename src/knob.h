@@ -15,6 +15,14 @@
 
 #include <cstdint>
 
+// Whether the knob can be pressed (the 2.1"). Without (the 1.8"), touch stands in for every
+// press, and the mode picker takes the chosen mode when it closes after its idle timeout.
+#if defined(BOARD_ELECROW_2P1)
+constexpr bool KNOB_HAS_PRESS = true;
+#else
+constexpr bool KNOB_HAS_PRESS = false;
+#endif
+
 void knobBegin();
 
 // Polls the button pin directly (no interrupts yet) for holdMs milliseconds. Returns true
