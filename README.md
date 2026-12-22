@@ -145,7 +145,17 @@ truly optional), then builds each again with placeholder credentials in GitHub A
 (`.github/workflows/firmware.yml`); the resulting `bootloader.bin`, `partitions.bin`, and
 `firmware.bin` from the second build of each board are downloadable from the workflow run as
 `firmware-elecrow-knob-2p1` / `firmware-esp32s3-knob-1p8` artifacts. Pushing a `vX.Y.Z` tag
-additionally attaches those same binaries to a GitHub Release, one per board.
+builds with that version (`FW_VERSION`, e.g. `1.3.0`; other builds report `dev`) and attaches,
+per board, `bootloader-<env>.bin`, `partitions-<env>.bin`, `firmware-<env>.bin` and the update
+manifest `manifest-<env>.json` (`tools/mkmanifest.sh`) to a GitHub Release.
+
+## Firmware version and updates
+
+The firmware reports its version in the boot log and on the settings page. About a minute after
+boot and then every 6 hours (postponed while the knob or touch is in use) it checks GitHub for a
+newer release of its own board: `releases/latest/download/manifest-<env>.json` over HTTPS with
+certificate checking. For now it only logs the result and shows it on the settings page; download
+and install follow (issue #8). A `dev` build never updates itself.
 
 The CI build compiles against the placeholder values in `include/secrets.example.h`, since
 real WiFi/evcc credentials are never available to CI. This proves the firmware compiles and is

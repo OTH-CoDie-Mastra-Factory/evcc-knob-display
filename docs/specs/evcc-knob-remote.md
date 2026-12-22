@@ -322,6 +322,23 @@ on wake the picture is redrawn before the backlight comes on, and the waking tou
 17. **Given** the WiFi setup mode, settings page or OTA update flow, **when** this feature ships,
     **then** their behaviour is unchanged from the current production firmware.
 
+## Firmware version and update check
+
+Spec: issue #8 (over-the-air updates). Implemented so far (PR A): the version and the check.
+- The version comes from the release tag (`v1.3.0` → `1.3.0`), set by CI; other builds report `dev`.
+  The boot log and the settings page show it, with the build (`elecrow-knob-2p1`/`esp32s3-knob-1p8`).
+- A release carries per board `firmware-<env>.bin` and `manifest-<env>.json`
+  (`{"version", "url", "sha256", "size"}`).
+- The device checks `https://github.com/<repo>/releases/latest/download/manifest-<env>.json` (redirects
+  followed, certificates checked with the core's root bundle) about 1 minute after boot, then every
+  6 hours, a failed check included. A check that falls due within 60 s of knob or touch input is
+  postponed by 5 minutes; one that falls due offline waits for WiFi.
+- Install decision: only a strictly newer semantic version (numeric, no downgrades), only if it fits
+  the update slot; a `dev` build never updates. A manifest without a valid version, an https URL, a
+  64-hex sha256 and a size is a failed check.
+- The result is logged ("up to date", "update available", "failed: …") and shown on the settings
+  page. Download, install, progress and rollback follow in PR B.
+
 ## UI framework note
 
 The firmware moves to LVGL 9 (D-001); the prototype's `prototypes/1/ui_app.c` and `prototypes/_shell/proto.c`

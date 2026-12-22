@@ -1,3 +1,5 @@
+#include "ota_check.h"
+#include "version.h"
 #include "web_server.h"
 
 #include <DNSServer.h>
@@ -30,6 +32,10 @@ String renderPage(const std::string &error = "") {
   html += "\"></label>";
   html += "<button type=\"submit\">Save</button>";
   html += "</form>";
+  html += "<p>Firmware " FW_VERSION " (" FW_ENV ")";
+  std::string ota = otaLastResult();
+  if (!ota.empty()) html += String("<br>Last update check: ") + ota.c_str();
+  html += "</p>";
   html += "</body></html>";
   return html;
 }

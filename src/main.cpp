@@ -18,12 +18,15 @@
 #include "evcc_client.h"
 #include "evcc_state.h"
 #include "haptics.h"
+#include "ota_check.h"
+#include "ota_logic.h"
 #include "knob.h"
 #include "mode_fsm.h"
 #include "settings_codec.h"
 #include "settings_store.h"
 #include "setup_mode.h"
 #include "ui_screens.h"
+#include "version.h"
 #include "web_server.h"
 
 namespace {
@@ -37,6 +40,7 @@ constexpr uint32_t FACTORY_RESET_HOLD_MS = 10000;
 
 Config cfg;
 uint32_t lastActivity = 0;
+OtaSchedule otaSchedule;  // update checks (issue #8)
 uint32_t wakeAt = 0;  // millis() of the last explicit wake (HTTP /wake or knob-while-asleep)
 uint32_t lastEvccVersion = 0;
 bool displayAsleep = false;
@@ -173,7 +177,7 @@ void wakeDisplay(uint32_t now, const char *why) {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("evcc-knob-display: boot");
+  Serial.println("evcc-knob-display: boot, version " FW_VERSION " (" FW_ENV ")");
   // Plan times from evcc are UTC; shown in Central European time, as in andig/evcc-knob.
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
   tzset();
@@ -232,6 +236,7 @@ void setup() {
   startUi();
 
   lastActivity = millis();
+  otaSchedule.begin(millis());
   wakeAt = millis() - wakeHoldMs(cfg.wakeMinutes);  // hold inactive until an explicit wake
 }
 
@@ -266,6 +271,10 @@ void loop() {
   }
 
   bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  // Update check: a minute after boot, then every 6 h, never right after knob or touch input. A
+  // check that falls due offline waits for WiFi.
+  if (wifiConnected && !setupActive && otaSchedule.due(now, now - lastActivity) && otaCheckStart())
+    otaSchedule.checked(now);
   if (wifiConnected) {
     wifiRetryStartedAt = 0;
   } else if (wifiRetryStartedAt == 0) {
