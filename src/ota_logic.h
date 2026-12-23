@@ -34,9 +34,34 @@ enum OtaDecision {
   OTA_UPDATE,      // newer and fits: download and install
   OTA_TOO_LARGE,   // newer but bigger than the update slot: don't start the download
   OTA_DEV_BUILD,   // the running firmware has no release version ("dev"): never updates
+  OTA_REJECTED,    // this version was installed once and rolled back: not installed again
 };
 
-OtaDecision otaDecide(const char *runningVersion, const OtaManifest &manifest, uint32_t slotSize);
+// rejectedVersion: the version that was last rolled back ("" = none).
+OtaDecision otaDecide(const char *runningVersion, const OtaManifest &manifest, uint32_t slotSize,
+                      const char *rejectedVersion = "");
+
+// Rule 6: a freshly installed version must reach WiFi and evcc data within 5 minutes of its first
+// boot, or it is rolled back to the previous one.
+enum OtaHealth { OTA_HEALTH_WAIT, OTA_HEALTH_GOOD, OTA_HEALTH_ROLLBACK };
+constexpr uint32_t OTA_HEALTH_TIMEOUT_MS = 5UL * 60 * 1000;
+OtaHealth otaHealth(uint32_t sinceBootMs, bool wifiConnected, bool evccDataSeen);
+
+// After an install: restart only once nobody has used the knob or touch for a minute.
+constexpr uint32_t OTA_RESTART_QUIET_MS = 60UL * 1000;
+inline bool otaMayRestart(uint32_t sinceInputMs) { return sinceInputMs >= OTA_RESTART_QUIET_MS; }
+
+// What this boot is, from the version that the last install wrote ("" = no install pending):
+// the same as the running one -> the first boot after an update; another -> that install did not
+// stick (rolled back by us or by the bootloader after a crash), so it is rejected from now on.
+enum OtaBootOutcome { OTA_BOOT_NORMAL, OTA_BOOT_UPDATED, OTA_BOOT_ROLLED_BACK };
+OtaBootOutcome otaBootOutcome(const char *runningVersion, const char *installedVersion);
+
+// Bytes as lowercase hex (the sha256 digest, to compare with the manifest).
+std::string toHex(const uint8_t *bytes, size_t n);
+
+// Download progress in whole percent, 0..100.
+int otaPercent(uint32_t done, uint32_t total);
 
 // Where a device finds the latest release's manifest for its build.
 std::string otaManifestUrl(const char *repo, const char *env);

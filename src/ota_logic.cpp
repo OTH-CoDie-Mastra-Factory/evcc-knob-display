@@ -70,13 +70,43 @@ bool parseOtaManifest(const JsonDocument &doc, OtaManifest &out, std::string &er
   return true;
 }
 
-OtaDecision otaDecide(const char *runningVersion, const OtaManifest &manifest, uint32_t slotSize) {
-  Semver running, latest;
+OtaDecision otaDecide(const char *runningVersion, const OtaManifest &manifest, uint32_t slotSize,
+                      const char *rejectedVersion) {
+  Semver running, latest, rejected;
   if (!parseSemver(runningVersion, running)) return OTA_DEV_BUILD;
   if (!parseSemver(manifest.version.c_str(), latest) || compareSemver(latest, running) <= 0)
     return OTA_UP_TO_DATE;
+  if (rejectedVersion && parseSemver(rejectedVersion, rejected) && compareSemver(latest, rejected) == 0)
+    return OTA_REJECTED;
   if (manifest.size > slotSize) return OTA_TOO_LARGE;
   return OTA_UPDATE;
+}
+
+OtaHealth otaHealth(uint32_t sinceBootMs, bool wifiConnected, bool evccDataSeen) {
+  if (wifiConnected && evccDataSeen) return OTA_HEALTH_GOOD;
+  return sinceBootMs >= OTA_HEALTH_TIMEOUT_MS ? OTA_HEALTH_ROLLBACK : OTA_HEALTH_WAIT;
+}
+
+OtaBootOutcome otaBootOutcome(const char *runningVersion, const char *installedVersion) {
+  if (!installedVersion || !*installedVersion) return OTA_BOOT_NORMAL;
+  return strcmp(runningVersion, installedVersion) == 0 ? OTA_BOOT_UPDATED : OTA_BOOT_ROLLED_BACK;
+}
+
+std::string toHex(const uint8_t *bytes, size_t n) {
+  static const char digits[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(n * 2);
+  for (size_t i = 0; i < n; i++) {
+    out += digits[bytes[i] >> 4];
+    out += digits[bytes[i] & 15];
+  }
+  return out;
+}
+
+int otaPercent(uint32_t done, uint32_t total) {
+  if (total == 0) return 0;
+  if (done >= total) return 100;
+  return (int)((uint64_t)done * 100 / total);
 }
 
 std::string otaManifestUrl(const char *repo, const char *env) {

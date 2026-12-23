@@ -547,22 +547,35 @@ int currentMode() { return (gState.mode >= 0 && gState.mode < MODE_COUNT) ? gSta
 lv_obj_t *homeGauge, *homeLimitDot;
 
 // Charging: a light band sweeps along the green fill, the ring version of evcc's animated
-// stripes on its charging SoC bar. Only the band's own arc redraws per frame, not the ring.
+// stripes on its charging SoC bar. Only the band's own arcs redraw per frame, not the ring.
+// The band fades in and out at its edges: it is SWEEP_SLICES thin arcs whose white rises and
+// falls along a sine, brightest (SWEEP_PEAK_OPA) in the middle.
 constexpr float SWEEP_BAND_DEG = 24;
+constexpr int SWEEP_SLICES = 8;
+constexpr lv_opa_t SWEEP_PEAK_OPA = LV_OPA_60;
 constexpr uint32_t SWEEP_MS = 2000, SWEEP_PAUSE_MS = 600;
-lv_obj_t *homeSweepArc = nullptr;
+lv_obj_t *homeSweepArc = nullptr;  // the first slice; it also carries the animation
+lv_obj_t *homeSweepSlices[SWEEP_SLICES] = {};
 float gSweepSpan = 0;  // degrees of the gauge (0..270) the band runs over
 bool gSweepWanted = false, gAsleep = false;
 
+void hideSweep() {
+  for (lv_obj_t *slice : homeSweepSlices) lv_obj_add_flag(slice, LV_OBJ_FLAG_HIDDEN);
+}
+
 void sweepCb(void *, int32_t v) {
   float head = v / 1000.0f * (gSweepSpan + SWEEP_BAND_DEG);
-  float from = std::max(head - SWEEP_BAND_DEG, 0.0f), to = std::min(head, gSweepSpan);
-  if (to - from < 1) {
-    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
-    return;
+  float tail = head - SWEEP_BAND_DEG, slice = SWEEP_BAND_DEG / SWEEP_SLICES;
+  for (int i = 0; i < SWEEP_SLICES; i++) {
+    float from = std::max(tail + i * slice, 0.0f), to = std::min(tail + (i + 1) * slice, gSweepSpan);
+    int a = (int)lroundf(from), b = (int)lroundf(to);
+    if (b <= a) {
+      lv_obj_add_flag(homeSweepSlices[i], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_remove_flag(homeSweepSlices[i], LV_OBJ_FLAG_HIDDEN);
+    lv_arc_set_bg_angles(homeSweepSlices[i], a, b);
   }
-  lv_obj_remove_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
-  lv_arc_set_bg_angles(homeSweepArc, (int)lroundf(from), (int)lroundf(to));
 }
 
 // Runs the sweep while wanted and the display is on; re-targets a running one in place.
@@ -583,7 +596,7 @@ void updateSweep() {
     lv_anim_start(&a);
   } else if (!run) {
     if (running) lv_anim_delete(homeSweepArc, sweepCb);
-    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+    hideSweep();
   }
 }
 
@@ -676,12 +689,19 @@ lv_obj_t *buildHome() {
   lv_obj_t *s = pageScreen(0);
 
   homeGauge = gaugeArc(gPageRing[0], C_GREEN);
-  homeSweepArc = arcObj(gPageRing[0]);
-  lv_arc_set_rotation(homeSweepArc, 135);
-  lv_obj_set_style_arc_color(homeSweepArc, lv_color_hex(C_WHITE), LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_50, LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_TRANSP, LV_PART_INDICATOR);
-  lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < SWEEP_SLICES; i++) {
+    lv_obj_t *slice = arcObj(gPageRing[0]);
+    lv_arc_set_rotation(slice, 135);
+    // Square ends, so neighbouring slices meet without overlapping caps.
+    lv_obj_set_style_arc_rounded(slice, false, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(slice, lv_color_hex(C_WHITE), LV_PART_MAIN);
+    float shape = sinf(3.14159265f * (i + 0.5f) / SWEEP_SLICES);
+    lv_obj_set_style_arc_opa(slice, (lv_opa_t)lroundf(SWEEP_PEAK_OPA * shape), LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(slice, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_add_flag(slice, LV_OBJ_FLAG_HIDDEN);
+    homeSweepSlices[i] = slice;
+  }
+  homeSweepArc = homeSweepSlices[0];
   homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));
 
   homeTitleLbl = label(s, F().small, C_GREY);
@@ -1112,7 +1132,47 @@ void enterScreen(Screen screen) {
   }
 }
 
+// The notice: a dark pill with one line of small text, above the page dots, on the top layer (so
+// it stays put while screens slide) and under the sleep layer. It takes no input.
+lv_obj_t *gNotice = nullptr;
+lv_timer_t *gNoticeTimer = nullptr;
+
+void buildNotice() {
+  gNotice = label(lv_layer_top(), F().small, C_WHITE);
+  lv_obj_set_style_bg_color(gNotice, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(gNotice, LV_OPA_80, 0);
+  lv_obj_set_style_radius(gNotice, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_pad_hor(gNotice, P(10), 0);
+  lv_obj_set_style_pad_ver(gNotice, P(3), 0);
+  lv_obj_remove_flag(gNotice, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(gNotice, LV_ALIGN_TOP_MID, 0, P(176));
+  lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+}
+
+void noticeTimeoutCb(lv_timer_t *) {
+  lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+  gNoticeTimer = nullptr;
+}
+
 }  // namespace
+
+void uiScreensShowNotice(const char *text, uint32_t forMs) {
+  if (!gNotice) return;
+  if (gNoticeTimer) {
+    lv_timer_delete(gNoticeTimer);
+    gNoticeTimer = nullptr;
+  }
+  if (!text || !*text) {
+    lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_label_set_text(gNotice, text);
+  lv_obj_remove_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+  if (forMs) {
+    gNoticeTimer = lv_timer_create(noticeTimeoutCb, forMs, nullptr);
+    lv_timer_set_repeat_count(gNoticeTimer, 1);
+  }
+}
 
 void uiScreensBegin(const Config &cfg) {
   gConfig = cfg;
@@ -1125,6 +1185,7 @@ void uiScreensBegin(const Config &cfg) {
   gScrEnergy = buildEnergy();
   gScrPlan = buildPlan();
   buildPageDots();  // before the sleep layer (gBlank), which must cover them
+  buildNotice();
 
   enterEnergy();
 }
