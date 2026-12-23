@@ -55,6 +55,19 @@ from the display to a USB-C power supply or wall socket.
 
 ## Install
 
+### With PlatformIO (one command)
+
+```sh
+git clone https://github.com/mheckner/evcc-knob-display && cd evcc-knob-display
+pio run -e esp32s3-knob-1p8 -t upload     # 1.8" board
+pio run -e elecrow-knob-2p1 -t upload     # 2.1" board
+```
+
+Settings stored on the device are kept. More options (your own defaults in `include/secrets.h`):
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+### Without a build setup (release files)
+
 Download the three files for your board from the [latest release](../../releases/latest) and flash
 them with [esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`). For the
 1.8" board:
@@ -67,11 +80,10 @@ esptool --chip esp32s3 write-flash --erase-all \
 ```
 
 For the 2.1" board, use the `elecrow-knob-2p1` files instead. (esptool 4.x spells it `write_flash`.)
+`--erase-all` also clears the settings stored on the device.
 
 If esptool reports "This chip is ESP32, not ESP32-S3" on the 1.8" board, turn the USB-C plug over:
-one side of its socket reaches a second, helper chip.
-
-To build it yourself instead, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+one side of its socket reaches a second, helper chip. The same applies to the PlatformIO upload.
 
 ## Setup
 
