@@ -3,8 +3,11 @@
 #include "web_server.h"
 
 #include <DNSServer.h>
+#include <algorithm>
 #include <WebServer.h>
+#include <lvgl.h>
 
+#include "bmp.h"
 #include "mode_fsm.h"
 #include "settings_store.h"
 #include "setup_mode.h"
@@ -171,6 +174,46 @@ void handleUpdateCheck() {
   g_server.send(200, "text/html", html);
 }
 
+// GET /screenshot: what the display shows right now, as a BMP (for docs and bug reports). Renders
+// the active screen and the top layer (page dots, notices, the black sleep cover) into PSRAM and
+// streams them blended, a few rows at a time. Runs in loop(), like all LVGL calls.
+void handleScreenshot() {
+  lv_draw_buf_t *screen = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_ARGB8888);
+  lv_draw_buf_t *top = screen ? lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_ARGB8888) : nullptr;
+  constexpr int ROWS = 8;
+  int w = screen ? screen->header.w : 0, h = screen ? screen->header.h : 0;
+  uint8_t *rows = screen ? (uint8_t *)malloc(bmpRowSize(w) * ROWS) : nullptr;
+  if (!screen || !rows) {
+    if (screen) lv_draw_buf_destroy(screen);
+    if (top) lv_draw_buf_destroy(top);
+    g_server.send(503, "text/plain", "Not enough memory for a screenshot");
+    return;
+  }
+  if (top && (top->header.w != w || top->header.h != h)) {
+    lv_draw_buf_destroy(top);
+    top = nullptr;
+  }
+  uint8_t header[BMP_HEADER_SIZE];
+  bmpHeader(w, h, header);
+  g_server.sendHeader("Cache-Control", "no-store");
+  g_server.sendHeader("Content-Disposition", "inline; filename=\"evcc-knob.bmp\"");
+  g_server.setContentLength(bmpFileSize(w, h));
+  g_server.send(200, "image/bmp", "");
+  g_server.sendContent((const char *)header, sizeof(header));
+  for (int y = 0; y < h; y += ROWS) {
+    int n = std::min(ROWS, h - y);
+    for (int i = 0; i < n; i++) {
+      const uint8_t *s = screen->data + (size_t)(y + i) * screen->header.stride;
+      const uint8_t *t = top ? top->data + (size_t)(y + i) * top->header.stride : nullptr;
+      bmpRow(s, t, w, rows + bmpRowSize(w) * i);
+    }
+    g_server.sendContent((const char *)rows, bmpRowSize(w) * n);
+  }
+  free(rows);
+  lv_draw_buf_destroy(screen);
+  if (top) lv_draw_buf_destroy(top);
+}
+
 void handleSettings() {
   std::string raw = g_server.arg("wakeMinutes").c_str();
   uint16_t minutes;
@@ -239,6 +282,7 @@ void webServerBegin(Config &cfg) {
   g_server.on("/sleep", HTTP_POST, handleSleep);
   g_server.on("/settings", HTTP_POST, handleSettings);
   g_server.on("/update", HTTP_POST, handleUpdateCheck);
+  g_server.on("/screenshot", HTTP_GET, handleScreenshot);
   g_server.on("/setup", HTTP_POST, handleSetup);
   g_server.begin();
 }
