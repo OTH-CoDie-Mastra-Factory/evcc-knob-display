@@ -162,9 +162,19 @@ The full behaviour, screen by screen, is specified in
 
 - [evcc](https://github.com/evcc-io/evcc) (MIT): the energy flow icons ([@h2d2/shopicons](https://github.com/H2D2-Design/h2d2-shopicons), Apache-2.0, and evcc's battery icon), the colours, and the web pages' look.
 - [andig/evcc-knob](https://github.com/andig/evcc-knob): the screens and controls this firmware follows.
-- [flushbug/wallbox-knob-display](https://github.com/flushbug/wallbox-knob-display): the project this one was ported from.
+- [flushbug/wallbox-knob-display](https://github.com/flushbug/wallbox-knob-display) (GPL-3.0): the project this firmware was ported from. Parts of its evcc client (login, writing mode and limit) and of its evcc state parsing are still in here.
 - [teetotum-rs/firmware](https://github.com/teetotum-rs/firmware) (Apache-2.0): the 1.8" panel's init sequence.
 - [Montserrat](https://github.com/JulietaUla/Montserrat) (SIL Open Font License 1.1).
 - [LVGL](https://lvgl.io) (MIT) and [ArduinoJson](https://arduinojson.org) (MIT).
 
 Licences of the bundled assets are in [`tools/`](tools/).
+
+## License
+
+Copyright (C) 2026 mheckner and contributors.
+
+This firmware is free software under the [GNU General Public License v3.0](LICENSE), like
+[flushbug/wallbox-knob-display](https://github.com/flushbug/wallbox-knob-display), which it was ported
+from. You may use, change and share it; if you distribute a changed version, publish its source under
+the same licence. The bundled assets keep their own licences (MIT, Apache-2.0, SIL OFL 1.1; see
+[`tools/`](tools/)).
