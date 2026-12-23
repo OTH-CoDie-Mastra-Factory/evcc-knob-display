@@ -1112,7 +1112,47 @@ void enterScreen(Screen screen) {
   }
 }
 
+// The notice: a dark pill with one line of small text, above the page dots, on the top layer (so
+// it stays put while screens slide) and under the sleep layer. It takes no input.
+lv_obj_t *gNotice = nullptr;
+lv_timer_t *gNoticeTimer = nullptr;
+
+void buildNotice() {
+  gNotice = label(lv_layer_top(), F().small, C_WHITE);
+  lv_obj_set_style_bg_color(gNotice, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(gNotice, LV_OPA_80, 0);
+  lv_obj_set_style_radius(gNotice, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_pad_hor(gNotice, P(10), 0);
+  lv_obj_set_style_pad_ver(gNotice, P(3), 0);
+  lv_obj_remove_flag(gNotice, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(gNotice, LV_ALIGN_TOP_MID, 0, P(176));
+  lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+}
+
+void noticeTimeoutCb(lv_timer_t *) {
+  lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+  gNoticeTimer = nullptr;
+}
+
 }  // namespace
+
+void uiScreensShowNotice(const char *text, uint32_t forMs) {
+  if (!gNotice) return;
+  if (gNoticeTimer) {
+    lv_timer_delete(gNoticeTimer);
+    gNoticeTimer = nullptr;
+  }
+  if (!text || !*text) {
+    lv_obj_add_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_label_set_text(gNotice, text);
+  lv_obj_remove_flag(gNotice, LV_OBJ_FLAG_HIDDEN);
+  if (forMs) {
+    gNoticeTimer = lv_timer_create(noticeTimeoutCb, forMs, nullptr);
+    lv_timer_set_repeat_count(gNoticeTimer, 1);
+  }
+}
 
 void uiScreensBegin(const Config &cfg) {
   gConfig = cfg;
@@ -1125,6 +1165,7 @@ void uiScreensBegin(const Config &cfg) {
   gScrEnergy = buildEnergy();
   gScrPlan = buildPlan();
   buildPageDots();  // before the sleep layer (gBlank), which must cover them
+  buildNotice();
 
   enterEnergy();
 }

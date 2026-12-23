@@ -36,6 +36,7 @@ String renderPage(const std::string &error = "") {
   std::string ota = otaLastResult();
   if (!ota.empty()) html += String("<br>Last update check: ") + ota.c_str();
   html += "</p>";
+  html += "<form method=\"POST\" action=\"/update\"><button type=\"submit\">Check for updates now</button></form>";
   html += "</body></html>";
   return html;
 }
@@ -80,6 +81,17 @@ void handleWake() {
 void handleSleep() {
   g_sleepLatch = true;
   g_server.send(200, "text/plain", "OK");
+}
+
+volatile bool g_updateCheckLatch = false;
+
+// "Check for updates now": the check (and an install, if newer) runs in the background; reload the
+// page later for its result.
+void handleUpdateCheck() {
+  g_updateCheckLatch = true;
+  g_server.send(200, "text/html",
+                "<!DOCTYPE html><html><body><p>Checking for updates. The result shows on "
+                "<a href=\"/\">the settings page</a> in a few seconds.</p></body></html>");
 }
 
 void handleSettings() {
@@ -146,6 +158,7 @@ void webServerBegin(Config &cfg) {
   g_server.on("/sleep", HTTP_GET, handleSleep);
   g_server.on("/sleep", HTTP_POST, handleSleep);
   g_server.on("/settings", HTTP_POST, handleSettings);
+  g_server.on("/update", HTTP_POST, handleUpdateCheck);
   g_server.on("/setup", HTTP_POST, handleSetup);
   g_server.begin();
 }
@@ -158,6 +171,12 @@ void webServerHandle() {
 bool webServerTakeWake() {
   if (!g_wakeLatch) return false;
   g_wakeLatch = false;
+  return true;
+}
+
+bool webServerTakeUpdateCheck() {
+  if (!g_updateCheckLatch) return false;
+  g_updateCheckLatch = false;
   return true;
 }
 

@@ -19,6 +19,9 @@ bool webServerTakeWake();
 // True once after a GET/POST /sleep: turn the display off now.
 bool webServerTakeSleep();
 
+// True once after the settings page's "Check for updates now" (POST /update).
+bool webServerTakeUpdateCheck();
+
 // Switches the server between normal operation (settings page at "/") and setup mode
 // (captive-portal setup page at "/", DNS redirect for captive-portal probes). Call after
 // webServerBegin(). Safe to call repeatedly with the same value.

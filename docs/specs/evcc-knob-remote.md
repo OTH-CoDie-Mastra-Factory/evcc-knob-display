@@ -324,7 +324,7 @@ on wake the picture is redrawn before the backlight comes on, and the waking tou
 
 ## Firmware version and update check
 
-Spec: issue #8 (over-the-air updates). Implemented so far (PR A): the version and the check.
+Spec: issue #8 (over-the-air updates).
 - The version comes from the release tag (`v1.3.0` → `1.3.0`), set by CI; other builds report `dev`.
   The boot log and the settings page show it, with the build (`elecrow-knob-2p1`/`esp32s3-knob-1p8`).
 - A release carries per board `firmware-<env>.bin` and `manifest-<env>.json`
@@ -333,11 +333,22 @@ Spec: issue #8 (over-the-air updates). Implemented so far (PR A): the version an
   followed, certificates checked with the core's root bundle) about 1 minute after boot, then every
   6 hours, a failed check included. A check that falls due within 60 s of knob or touch input is
   postponed by 5 minutes; one that falls due offline waits for WiFi.
+- The settings page's "Check for updates now" (POST `/update`) starts a check at once.
 - Install decision: only a strictly newer semantic version (numeric, no downgrades), only if it fits
-  the update slot; a `dev` build never updates. A manifest without a valid version, an https URL, a
-  64-hex sha256 and a size is a failed check.
-- The result is logged ("up to date", "update available", "failed: …") and shown on the settings
-  page. Download, install, progress and rollback follow in PR B.
+  the update slot, never one that was rolled back before; a `dev` build never updates. A manifest
+  without a valid version, an https URL, a 64-hex sha256 and a size is a failed check.
+- Install: downloaded in a background task straight into the other app slot, hashed on the way; it
+  becomes the boot image only if the size and SHA-256 match the manifest. A failed or cut download
+  leaves the running version in place and is retried at the next check.
+- While downloading, a notice above the page dots reads "Update X: N %", then "Restarting for X". The
+  restart waits until there has been no knob or touch input for 60 s.
+- First boot of a new version: it must reach WiFi and evcc data within 5 minutes; then it is
+  confirmed (and the notice shows "Updated to X" for 8 s). Otherwise it is rolled back, as is a
+  version that crashes before that (the bootloader's rollback). The rolled-back version is
+  remembered in NVS and not installed again; a newer release is. Settings live in NVS and survive.
+- At boot the notice shows the version for 4 s.
+- Every result is logged ("up to date", "downloading", "installed", "failed: …", "rolled back") and
+  the last one shows on the settings page.
 
 ## UI framework note
 

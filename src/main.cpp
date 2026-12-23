@@ -41,6 +41,8 @@ constexpr uint32_t FACTORY_RESET_HOLD_MS = 10000;
 Config cfg;
 uint32_t lastActivity = 0;
 OtaSchedule otaSchedule;  // update checks (issue #8)
+bool evccDataSeen = false;  // since boot: a freshly installed version is confirmed once WiFi and this work
+std::string otaNotice;      // what the screen's notice shows for the update, to set it only on change
 uint32_t wakeAt = 0;  // millis() of the last explicit wake (HTTP /wake or knob-while-asleep)
 uint32_t lastEvccVersion = 0;
 bool displayAsleep = false;
@@ -229,11 +231,13 @@ void setup() {
   }
 
   logConfigSummary(cfg);
+  otaBootBegin();
 
   connectWifi();
   wifiRetryStartedAt = WiFi.status() == WL_CONNECTED ? 0 : millis();
   startNetworkServices();
   startUi();
+  uiScreensShowNotice(FW_VERSION, 4000);
 
   lastActivity = millis();
   otaSchedule.begin(millis());
@@ -275,6 +279,23 @@ void loop() {
   // check that falls due offline waits for WiFi.
   if (wifiConnected && !setupActive && otaSchedule.due(now, now - lastActivity) && otaCheckStart())
     otaSchedule.checked(now);
+  if (webServerTakeUpdateCheck() && wifiConnected && otaCheckStart()) otaSchedule.checked(now);
+  if (otaBootTick(now, wifiConnected, evccDataSeen)) uiScreensShowNotice("Updated to " FW_VERSION, 8000);
+  OtaStatus ota = otaStatus();
+  std::string notice;
+  if (ota.phase == OTA_DOWNLOADING) notice = "Update " + ota.version + ": " + std::to_string(ota.percent) + " %";
+  if (ota.phase == OTA_READY) notice = "Restarting for " + ota.version;
+  if (notice != otaNotice) {
+    // An update's notice stays until it is done; a failed download just clears it.
+    if (!notice.empty() || otaNotice.size()) uiScreensShowNotice(notice.c_str());
+    otaNotice = notice;
+  }
+  if (ota.phase == OTA_READY && otaMayRestart(now - lastActivity)) {
+    Serial.printf("ota: restarting into %s\n", ota.version.c_str());
+    lv_timer_handler();
+    delay(500);
+    ESP.restart();
+  }
   if (wifiConnected) {
     wifiRetryStartedAt = 0;
   } else if (wifiRetryStartedAt == 0) {
@@ -301,6 +322,7 @@ void loop() {
   uint32_t pressDurationMs = pressed ? knobTakePressDurationMs() : 0;
 
   EvccState state = evccClientGet();
+  if (state.valid) evccDataSeen = true;
 
   if (steps != 0) {
     lastActivity = now;

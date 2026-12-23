@@ -154,8 +154,14 @@ manifest `manifest-<env>.json` (`tools/mkmanifest.sh`) to a GitHub Release.
 The firmware reports its version in the boot log and on the settings page. About a minute after
 boot and then every 6 hours (postponed while the knob or touch is in use) it checks GitHub for a
 newer release of its own board: `releases/latest/download/manifest-<env>.json` over HTTPS with
-certificate checking. For now it only logs the result and shows it on the settings page; download
-and install follow (issue #8). A `dev` build never updates itself.
+certificate checking. The settings page also has a "Check for updates now" button.
+
+A newer release is downloaded in the background while the knob stays usable (a notice at the
+bottom of the screen shows the progress), checked against the manifest's SHA-256 and installed into
+the second app slot. The device restarts into it once nobody has used it for a minute. Settings
+survive. The new version must reach WiFi and evcc data within 5 minutes, or it is rolled back to the
+previous one and not installed again. A power cut during the download leaves the old version
+running. A `dev` build never updates itself.
 
 The CI build compiles against the placeholder values in `include/secrets.example.h`, since
 real WiFi/evcc credentials are never available to CI. This proves the firmware compiles and is

@@ -34,5 +34,9 @@ void uiScreensTick();
 // screen while dark; on wake redraws at once, before the caller turns the backlight on.
 void uiScreensSetAsleep(bool asleep);
 
+// A short line of text at the bottom of every screen (firmware version, update progress); "" hides
+// it. forMs > 0 hides it again after that long.
+void uiScreensShowNotice(const char *text, uint32_t forMs = 0);
+
 // True once after the loadpoint picker confirmed a different loadpoint (1-based in `loadpoint`).
 bool uiScreensTakeLoadpointChange(int &loadpoint);

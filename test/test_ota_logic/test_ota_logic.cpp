@@ -40,6 +40,39 @@ static void test_dev_build_never_updates() {
   TEST_ASSERT_EQUAL(OTA_DEV_BUILD, otaDecide("dev", manifest("9.9.9"), 3342336));
 }
 
+// Rule 6: a version that was rolled back is not installed again; a newer one is
+static void test_rolled_back_version_is_not_reinstalled() {
+  TEST_ASSERT_EQUAL(OTA_REJECTED, otaDecide("1.2.0", manifest("1.3.0"), 3342336, "1.3.0"));
+  TEST_ASSERT_EQUAL(OTA_UPDATE, otaDecide("1.2.0", manifest("1.3.1"), 3342336, "1.3.0"));
+  TEST_ASSERT_EQUAL(OTA_UPDATE, otaDecide("1.2.0", manifest("1.3.0"), 3342336, ""));
+}
+static void test_new_version_must_reach_wifi_and_evcc_in_five_minutes() {
+  TEST_ASSERT_EQUAL(OTA_HEALTH_WAIT, otaHealth(10000, false, false));
+  TEST_ASSERT_EQUAL(OTA_HEALTH_WAIT, otaHealth(OTA_HEALTH_TIMEOUT_MS - 1, true, false));
+  TEST_ASSERT_EQUAL(OTA_HEALTH_GOOD, otaHealth(20000, true, true));
+  TEST_ASSERT_EQUAL(OTA_HEALTH_ROLLBACK, otaHealth(OTA_HEALTH_TIMEOUT_MS, true, false));
+  TEST_ASSERT_EQUAL(OTA_HEALTH_ROLLBACK, otaHealth(OTA_HEALTH_TIMEOUT_MS, false, true));
+}
+static void test_boot_outcome_after_an_install() {
+  TEST_ASSERT_EQUAL(OTA_BOOT_NORMAL, otaBootOutcome("1.2.0", ""));
+  TEST_ASSERT_EQUAL(OTA_BOOT_UPDATED, otaBootOutcome("1.3.0", "1.3.0"));
+  TEST_ASSERT_EQUAL(OTA_BOOT_ROLLED_BACK, otaBootOutcome("1.2.0", "1.3.0"));
+}
+// Rule 4: the restart after an install waits until the knob has been left alone for a minute
+static void test_restart_waits_for_a_quiet_minute() {
+  TEST_ASSERT_FALSE(otaMayRestart(59999));
+  TEST_ASSERT_TRUE(otaMayRestart(60000));
+}
+// Rule 2: the digest is compared as lowercase hex, like the manifest's sha256
+static void test_digest_hex_and_percent() {
+  const uint8_t d[] = {0x00, 0x9f, 0xa0, 0xff};
+  TEST_ASSERT_EQUAL_STRING("009fa0ff", toHex(d, 4).c_str());
+  TEST_ASSERT_EQUAL(0, otaPercent(0, 0));
+  TEST_ASSERT_EQUAL(42, otaPercent(42, 100));
+  TEST_ASSERT_EQUAL(99, otaPercent(1999999, 2000000));
+  TEST_ASSERT_EQUAL(100, otaPercent(2000001, 2000000));
+}
+
 static void test_semver_parsing() {
   Semver v;
   TEST_ASSERT_TRUE(parseSemver("v1.10.3", v));
@@ -124,6 +157,11 @@ int main(int, char **) {
   RUN_TEST(test_versions_compare_numerically);
   RUN_TEST(test_too_large_image_is_not_started);
   RUN_TEST(test_dev_build_never_updates);
+  RUN_TEST(test_rolled_back_version_is_not_reinstalled);
+  RUN_TEST(test_new_version_must_reach_wifi_and_evcc_in_five_minutes);
+  RUN_TEST(test_boot_outcome_after_an_install);
+  RUN_TEST(test_restart_waits_for_a_quiet_minute);
+  RUN_TEST(test_digest_hex_and_percent);
   RUN_TEST(test_semver_parsing);
   RUN_TEST(test_valid_manifest_parses);
   RUN_TEST(test_invalid_manifests_are_rejected);
