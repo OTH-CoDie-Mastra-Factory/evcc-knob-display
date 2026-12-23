@@ -1,7 +1,7 @@
 # evcc knob remote: Home / Mode / Limit / Energy flow / Plan
 
-**Status:** approved spec, not yet implemented — see the [README](../../README.md) for current
-firmware capability.
+**Status:** implemented. The [README](../../README.md) describes the firmware for users; this spec is the
+detailed behaviour, screen by screen.
 
 **Prototype:** https://oth-codie-mastra-factory.github.io/evcc-knob-display-concept/prototypes/1-touch/ (v10) · **Concept issue:** [evcc-knob-display-concept#1](https://github.com/OTH-CoDie-Mastra-Factory/evcc-knob-display-concept/issues/1)
 
@@ -176,7 +176,8 @@ what SoC, towards what limit, in what mode.
 - A 270° gauge around all of the above: bright green up to the live SoC, dark grey track for the rest; a
   small white hollow dot marks the limit on the gauge. Empty on error (no fill at all, since the SoC
   shown then isn't trustworthy).
-- While charging, a light band (white at 50 % over the green) sweeps along the fill from its start to
+- While charging, a light band (24°, white over the green, fading in and out along its length: 8
+  slices on a sine, 60 % in the middle) sweeps along the fill from its start to
   the SoC, ease-in-out, 2 s per pass and a 0.6 s pause, as evcc's animated stripes on a charging SoC
   bar. With an unknown SoC it runs along the whole track; below 5 % SoC over the first 5 %. It stops
   when charging stops, on error, and while the display is off.
@@ -321,6 +322,41 @@ on wake the picture is redrawn before the backlight comes on, and the waking tou
     pins, or build target remains.
 17. **Given** the WiFi setup mode, settings page or OTA update flow, **when** this feature ships,
     **then** their behaviour is unchanged from the current production firmware.
+
+## Firmware version and update check
+
+Spec: issue #8 (over-the-air updates).
+- The version comes from the release tag (`v1.3.0` → `1.3.0`), set by CI; other builds report `dev`.
+  The boot log and the settings page show it, with the build (`elecrow-knob-2p1`/`esp32s3-knob-1p8`).
+- A release carries per board `firmware-<env>.bin` and `manifest-<env>.json`
+  (`{"version", "url", "sha256", "size"}`).
+- The device checks `https://github.com/<repo>/releases/latest/download/manifest-<env>.json` (redirects
+  followed, certificates checked with the core's root bundle) about 1 minute after boot, then every
+  6 hours, a failed check included. A check that falls due within 60 s of knob or touch input is
+  postponed by 5 minutes; one that falls due offline waits for WiFi.
+- The settings page's "Check for updates now" (POST `/update`) starts a check at once.
+- `GET /screenshot` returns the current display (active screen with the top layer: page dots, notices,
+  sleep cover) as a 24-bit BMP, for docs and bug reports.
+- Settings and setup pages: evcc's web UI look without its logo: Montserrat (served by the device,
+  Latin subset), grey page with white round boxes, uppercase bold section headings, green primary
+  buttons; dark (evcc's dark colours) when the browser prefers dark. The settings page has the
+  sections Display (wake duration) and Firmware (version, board, last update check, "Check for
+  updates now"); the setup page WiFi and evcc. Field values are HTML-escaped.
+- Install decision: only a strictly newer semantic version (numeric, no downgrades), only if it fits
+  the update slot, never one that was rolled back before; a `dev` build never updates. A manifest
+  without a valid version, an https URL, a 64-hex sha256 and a size is a failed check.
+- Install: downloaded in a background task straight into the other app slot, hashed on the way; it
+  becomes the boot image only if the size and SHA-256 match the manifest. A failed or cut download
+  leaves the running version in place and is retried at the next check.
+- While downloading, a notice above the page dots reads "Update X: N %", then "Restarting for X". The
+  restart waits until there has been no knob or touch input for 60 s.
+- First boot of a new version: it must reach WiFi and evcc data within 5 minutes; then it is
+  confirmed (and the notice shows "Updated to X" for 8 s). Otherwise it is rolled back, as is a
+  version that crashes before that (the bootloader's rollback). The rolled-back version is
+  remembered in NVS and not installed again; a newer release is. Settings live in NVS and survive.
+- At boot the notice shows the version for 4 s.
+- Every result is logged ("up to date", "downloading", "installed", "failed: …", "rolled back") and
+  the last one shows on the settings page.
 
 ## UI framework note
 

@@ -53,6 +53,7 @@
 #define LV_USE_IMG 1
 #define LV_USE_FLEX 1
 #define LV_USE_GROUP 1
+#define LV_USE_SNAPSHOT 1  // GET /screenshot
 
 #define LV_USE_SYSMON 0
 #define LV_USE_PROFILER 0
