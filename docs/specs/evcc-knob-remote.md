@@ -141,6 +141,23 @@ gauge's gap): the current page white, the others placeholder grey, in swipe orde
 Plan. The dots stay in place while the pages slide; only the highlight moves, fading from the old dot
 to the new one over the slide (400 ms). Pickers and the limit editor have none.
 
+### Haptics
+
+Boards with a TI DRV2605 haptic driver (the 1.8": DRV2605L at I2C 0x5A on the touch bus, driving an
+LRA in open loop, LRA effect library) give touch feedback; on boards without one (the 2.1") nothing
+changes. The driver is probed at boot and the log says whether it was found.
+
+| Event | Feel (DRV2605 effect) |
+| --- | --- |
+| Knob step that changes something: mode or loadpoint picker (also a tap above/below), limit editor | Light tick (Sharp Tick 3, 60 %) |
+| End stop: first/last picker entry, limit at its minimum or maximum, swipe past the first/last page | Soft bump (Soft Bump 100 %) |
+| A mode, limit or loadpoint taken (press, tap, or the 1.8" mode picker's idle timeout) | Firm click (Strong Click 100 %) |
+| Long press on Home recognised (loadpoint picker opens) | Firm click |
+
+Ticks closer than 30 ms to the last effect are dropped, so fast turning doesn't buzz; clicks and bumps
+always play. Nothing vibrates on page swipes, on steps that change nothing, or on status changes from
+evcc (nobody may be holding the knob).
+
 ### Home (`home`)
 
 **Purpose:** the default "glance" screen when returning from elsewhere: is the car connected, charging, at
