@@ -13,6 +13,7 @@ WebServer g_server(80);
 DNSServer g_dnsServer;
 Config *g_cfg = nullptr;
 volatile bool g_wakeLatch = false;
+volatile bool g_sleepLatch = false;
 bool g_setupMode = false;
 volatile bool g_setupSavedLatch = false;
 std::string g_setupError;
@@ -66,6 +67,12 @@ void handleRoot() {
 
 void handleWake() {
   g_wakeLatch = true;
+  g_server.send(200, "text/plain", "OK");
+}
+
+// Turns the display off now, as the timeout would (for testing /wake without waiting).
+void handleSleep() {
+  g_sleepLatch = true;
   g_server.send(200, "text/plain", "OK");
 }
 
@@ -130,6 +137,8 @@ void webServerBegin(Config &cfg) {
   g_server.on("/", HTTP_GET, handleRoot);
   g_server.on("/wake", HTTP_GET, handleWake);
   g_server.on("/wake", HTTP_POST, handleWake);
+  g_server.on("/sleep", HTTP_GET, handleSleep);
+  g_server.on("/sleep", HTTP_POST, handleSleep);
   g_server.on("/settings", HTTP_POST, handleSettings);
   g_server.on("/setup", HTTP_POST, handleSetup);
   g_server.begin();
@@ -143,6 +152,12 @@ void webServerHandle() {
 bool webServerTakeWake() {
   if (!g_wakeLatch) return false;
   g_wakeLatch = false;
+  return true;
+}
+
+bool webServerTakeSleep() {
+  if (!g_sleepLatch) return false;
+  g_sleepLatch = false;
   return true;
 }
 

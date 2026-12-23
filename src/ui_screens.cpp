@@ -10,6 +10,11 @@
 #include <vector>
 
 #include "evcc_client.h"
+#include "icons/icons.h"
+#include "haptics.h"
+#include "knob.h"
+#include "plan_ring.h"
+#include <ctime>
 #include "ui_style.h"
 
 using namespace ui;
@@ -126,13 +131,25 @@ lv_obj_t *dotObj(lv_obj_t *parent, int diameter, uint32_t color) {
   return d;
 }
 
-// Energy flow legend dot: the ring colour, just left of text at x, centred on the text's
-// capitals (about 0.36 of the font's ascent above the baseline).
-constexpr float LEGEND_DOT = 6;
-void placeLegendDot(lv_obj_t *dot, lv_obj_t *text, int x, float designY) {
+// evcc's icons (src/icons, tools/mkicons.sh), in the set for this panel's width.
+#define ICON(name, kind) (SZ() >= 480 ? &icon_##name##_##kind##_480 : &icon_##name##_##kind##_360)
+
+lv_obj_t *iconObj(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t color) {
+  lv_obj_t *i = lv_image_create(parent);
+  lv_image_set_src(i, src);
+  lv_obj_set_style_image_recolor(i, lv_color_hex(color), 0);
+  lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(i, LV_OBJ_FLAG_CLICKABLE);
+  return i;
+}
+
+// An icon just left of text starting at x, centred on the text's capitals (about 0.36 of the
+// font's ascent above the baseline at design y).
+void placeIcon(lv_obj_t *icon, lv_obj_t *text, int x, float designY) {
   const lv_font_t *f = fontOf(text);
+  const lv_image_dsc_t *src = (const lv_image_dsc_t *)lv_image_get_src(icon);
   int centreY = P(designY) - (int)lroundf((f->line_height - f->base_line) * 0.36f);
-  lv_obj_set_pos(dot, x - P(4) - P(LEGEND_DOT), centreY - P(LEGEND_DOT) / 2);
+  lv_obj_set_pos(icon, x - P(5) - (int)src->header.w, centreY - (int)src->header.h / 2);
 }
 
 lv_obj_t *arcObj(lv_obj_t *parent) {
@@ -343,7 +360,12 @@ struct Picker {
   // One entry up (-1) or down (+1); stops at the ends, as andig's list does.
   void step(int dir) {
     int next = std::min(std::max(edit + dir, 0), count - 1);
-    if (next == edit || locked) return;
+    if (locked) return;
+    if (next == edit) {
+      hapticPlay(HAPTIC_BUMP);  // first or last entry
+      return;
+    }
+    hapticPlay(HAPTIC_TICK);
     edit = next;
     animFrom = pos;
     lv_anim_delete(this, nullptr);
@@ -412,9 +434,59 @@ void enterScreen(Screen screen);
 
 // Set by a swipe for the next screen load: the new page slides in following the finger.
 lv_screen_load_anim_t gSlide = LV_SCREEN_LOAD_ANIM_NONE;
-constexpr uint32_t SLIDE_MS = 250;
+constexpr uint32_t SLIDE_MS = 400;  // slow enough to read as motion at the panel's ~6 frames/s
+
+// Page dots: one fixed set on the top layer for Home, Energy flow and Plan. They stay in place;
+// during a slide the highlight moves from the old dot to the new one (white <-> grey).
+lv_obj_t *gDots[3];
+int gDotFrom = -1, gDotTo = -1;  // highlighted dot before / after the current load, -1 = none
+
+void dotFadeCb(void *, int32_t v) {
+  for (int i = 0; i < 3; i++) {
+    lv_color_t c = lv_color_hex(C_DIM);
+    if (i == gDotTo) c = lv_color_mix(lv_color_hex(C_WHITE), lv_color_hex(C_DIM), (uint8_t)v);
+    else if (i == gDotFrom) c = lv_color_mix(lv_color_hex(C_DIM), lv_color_hex(C_WHITE), (uint8_t)v);
+    lv_obj_set_style_bg_color(gDots[i], c, 0);
+  }
+}
+
+void buildPageDots() {
+  for (int i = 0; i < 3; i++) {
+    gDots[i] = dotObj(lv_layer_top(), P(5), C_DIM);
+    lv_obj_align(gDots[i], LV_ALIGN_TOP_MID, P((i - 1) * 10), P(204) - P(5) / 2);
+    lv_obj_add_flag(gDots[i], LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// Shows the dots on the three pages (hidden elsewhere) and moves the highlight to gScreen's.
+void updatePageDots(bool slide) {
+  bool page = gScreen == SCREEN_HOME || gScreen == SCREEN_ENERGY || gScreen == SCREEN_PLAN;
+  for (lv_obj_t *d : gDots) {
+    if (page)
+      lv_obj_remove_flag(d, LV_OBJ_FLAG_HIDDEN);
+    else
+      lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+  }
+  int to = page ? (gScreen == SCREEN_ENERGY ? 1 : gScreen == SCREEN_PLAN ? 2 : 0) : -1;
+  lv_anim_delete(gDots, dotFadeCb);
+  gDotFrom = slide ? gDotTo : -1;
+  gDotTo = to;
+  if (!page) return;
+  if (gDotFrom < 0 || gDotFrom == gDotTo) {
+    dotFadeCb(nullptr, 255);
+    return;
+  }
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, gDots);
+  lv_anim_set_exec_cb(&a, dotFadeCb);
+  lv_anim_set_values(&a, 0, 255);
+  lv_anim_set_duration(&a, SLIDE_MS);
+  lv_anim_start(&a);
+}
 
 void loadScreen(lv_obj_t *scr) {
+  updatePageDots(gSlide != LV_SCREEN_LOAD_ANIM_NONE);
   if (gSlide != LV_SCREEN_LOAD_ANIM_NONE)
     lv_screen_load_anim(scr, gSlide, SLIDE_MS, 0, false);
   else
@@ -425,25 +497,46 @@ void loadScreen(lv_obj_t *scr) {
 // Swipe left/right moves between the pages Home, Energy flow and Plan (andig/evcc-knob),
 // stopping at the first and last page. Every other swipe (up/down anywhere, left/right outside
 // those pages) does nothing; none of them counts as a tap on release.
+lv_obj_t *gPageRing[3];
+int pageIndex(Screen s) { return s == SCREEN_ENERGY ? 1 : s == SCREEN_PLAN ? 2 : 0; }
+
 void swipeCb(lv_event_t *) {
   lv_indev_t *indev = lv_indev_active();
   lv_dir_t dir = lv_indev_get_gesture_dir(indev);
   lv_indev_wait_release(indev);  // no tap on release
   if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
   Screen next = pageAfterSwipe(gScreen, dir == LV_DIR_LEFT ? 1 : -1);
-  if (next == gScreen) return;
+  if (next == gScreen) {
+    // Past the first or last page: a bump (other screens don't swipe at all).
+    if (gScreen == SCREEN_HOME || gScreen == SCREEN_ENERGY || gScreen == SCREEN_PLAN)
+      hapticPlay(HAPTIC_BUMP);
+    return;
+  }
   gSlide = dir == LV_DIR_LEFT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT;
+  // Rings are the expensive part of a redraw: only text and dots slide, the new page's ring
+  // appears once the slide is over (pageLoadedCb).
+  lv_obj_add_flag(gPageRing[pageIndex(gScreen)], LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(gPageRing[pageIndex(next)], LV_OBJ_FLAG_HIDDEN);
   enterScreen(next);
+}
+
+void pageLoadedCb(lv_event_t *e) {
+  lv_obj_remove_flag((lv_obj_t *)lv_event_get_user_data(e), LV_OBJ_FLAG_HIDDEN);
 }
 
 // Page dots at the bottom (inside the ring; in the gauge's gap on Home): which of the three
 // swipeable pages this is. index 0 = Home, 1 = Energy flow, 2 = Plan, as pageAfterSwipe().
+// Also creates the page's ring layer, gPageRing[index]: everything on the ring goes in there.
 lv_obj_t *pageScreen(int index) {
   lv_obj_t *s = roundScreen();
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t *d = dotObj(s, P(5), i == index ? C_WHITE : C_DIM);
-    lv_obj_align(d, LV_ALIGN_TOP_MID, P((i - 1) * 10), P(204) - P(5) / 2);
-  }
+  lv_obj_t *ring = lv_obj_create(s);
+  lv_obj_remove_style_all(ring);
+  lv_obj_set_size(ring, SZ(), SZ());
+  lv_obj_center(ring);
+  lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
+  gPageRing[index] = ring;
+  lv_obj_add_event_cb(s, pageLoadedCb, LV_EVENT_SCREEN_LOADED, ring);
   return s;
 }
 
@@ -452,6 +545,54 @@ int currentMode() { return (gState.mode >= 0 && gState.mode < MODE_COUNT) ? gSta
 // -- Home: SoC ring with a limit marker, mode chip, charge/connection state. --
 
 lv_obj_t *homeGauge, *homeLimitDot;
+
+// Charging: a light band sweeps along the green fill, the ring version of evcc's animated
+// stripes on its charging SoC bar. Only the band's own arc redraws per frame, not the ring.
+constexpr float SWEEP_BAND_DEG = 24;
+constexpr uint32_t SWEEP_MS = 2000, SWEEP_PAUSE_MS = 600;
+lv_obj_t *homeSweepArc = nullptr;
+float gSweepSpan = 0;  // degrees of the gauge (0..270) the band runs over
+bool gSweepWanted = false, gAsleep = false;
+
+void sweepCb(void *, int32_t v) {
+  float head = v / 1000.0f * (gSweepSpan + SWEEP_BAND_DEG);
+  float from = std::max(head - SWEEP_BAND_DEG, 0.0f), to = std::min(head, gSweepSpan);
+  if (to - from < 1) {
+    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_remove_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  lv_arc_set_bg_angles(homeSweepArc, (int)lroundf(from), (int)lroundf(to));
+}
+
+// Runs the sweep while wanted and the display is on; re-targets a running one in place.
+void updateSweep() {
+  if (!homeSweepArc) return;  // screens not built yet (setup mode)
+  bool run = gSweepWanted && !gAsleep;
+  bool running = lv_anim_get(homeSweepArc, sweepCb) != nullptr;
+  if (run && !running) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, homeSweepArc);
+    lv_anim_set_exec_cb(&a, sweepCb);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, SWEEP_MS);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_repeat_delay(&a, SWEEP_PAUSE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
+  } else if (!run) {
+    if (running) lv_anim_delete(homeSweepArc, sweepCb);
+    lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+// span: the fill's angle (SoC known; at least 5 % so the band shows) or the whole track.
+void setSweep(bool charging, float span) {
+  gSweepWanted = charging;
+  gSweepSpan = std::max(span, 270.0f * 0.05f);
+  updateSweep();
+}
 lv_obj_t *homeTitleLbl, *homeValueLbl, *homeUnitLbl, *homeLine1Lbl, *homeLine2Lbl;
 lv_obj_t *homeModeChip, *homeModeLbl, *homeHotspot;
 
@@ -462,6 +603,7 @@ void refreshHome() {
   if (!s.valid) {
     // Unreachable: no SoC, limit or mode we don't know to be current.
     setGauge(homeGauge, 0.0f);
+    setSweep(false, 0);
     lv_obj_add_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(homeValueLbl, "--");
@@ -478,6 +620,8 @@ void refreshHome() {
 
   bool socShown = s.socKnown && s.connected && !std::isnan(s.carSoc);
   setGauge(homeGauge, socShown ? s.carSoc / 100.0f : 0.0f);
+  setSweep(s.connected && s.charging,
+           socShown ? gaugeDeg(s.carSoc / 100.0f) - gaugeDeg(0.0f) : 270.0f);
   if (socShown && s.limitPct >= 0) {
     lv_obj_remove_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
     moveDot(homeLimitDot, gaugeDeg(s.limitPct / 100.0f));
@@ -531,8 +675,14 @@ void homeModeChipCb(lv_event_t *) { enterMode(0); }
 lv_obj_t *buildHome() {
   lv_obj_t *s = pageScreen(0);
 
-  homeGauge = gaugeArc(s, C_GREEN);
-  homeLimitDot = ringDot(s, P(10), C_BG, C_WHITE, P(2));
+  homeGauge = gaugeArc(gPageRing[0], C_GREEN);
+  homeSweepArc = arcObj(gPageRing[0]);
+  lv_arc_set_rotation(homeSweepArc, 135);
+  lv_obj_set_style_arc_color(homeSweepArc, lv_color_hex(C_WHITE), LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_50, LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(homeSweepArc, LV_OPA_TRANSP, LV_PART_INDICATOR);
+  lv_obj_add_flag(homeSweepArc, LV_OBJ_FLAG_HIDDEN);
+  homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));
 
   homeTitleLbl = label(s, F().small, C_GREY);
   placeCentered(homeTitleLbl, 66);
@@ -577,6 +727,7 @@ void enterHome() {
 // -- Mode picker: rotate previews Aus/Smart/Schnell, press confirms. --------
 
 void confirmMode() {
+  hapticPlay(HAPTIC_CLICK);
   // Shown at once; the next poll from evcc confirms it. An unchanged mode sends nothing.
   if (gModePick.edit != gState.mode) {
     evccClientSetMode(gModePick.edit);
@@ -609,6 +760,7 @@ void enterMode(int dir) {
 // -- Loadpoint picker: long press on Home, rotate, press switches (saved). ---
 
 void confirmLoadpoint() {
+  hapticPlay(HAPTIC_CLICK);
   int lp = gLpPick.edit + 1;
   if (lp == gConfig.loadpoint) {
     enterHome();
@@ -634,6 +786,7 @@ void lpTapCb(lv_event_t *) {
 
 void enterLoadpoints() {
   if (!gState.valid || gState.lpTitles.empty()) return;
+  hapticPlay(HAPTIC_CLICK);  // the long press was recognised
   gLpPick.setItems(gState.lpTitles, gConfig.loadpoint - 1);
   gLpSwitchTo = 0;
   gScreen = SCREEN_LOADPOINT;
@@ -668,6 +821,7 @@ void renderLimitPreview() {
 }
 
 void confirmLimit() {
+  hapticPlay(HAPTIC_CLICK);
   const EvccState &s = gState;
   int current = s.socKnown ? s.limitPct : s.limitKwh;
   if (gLimitPreview != current) {
@@ -716,25 +870,27 @@ void enterLimit() {
 
 // -- Energy flow: self-sufficiency ring plus grid/home/car/battery rows. ----
 
-lv_obj_t *energyArcs[4], *energyIdleArc;
+lv_obj_t *energyArcs[3], *energyIdleArc;
 lv_obj_t *energyHotspot, *energyPvLbl, *energyPvUnitLbl, *energyCaptionLbl;
 lv_obj_t *energyNames[4], *energyValues[4];
-lv_obj_t *energyPvDot, *energyGridDot, *energyBattDot;
+lv_obj_t *energyPvIcon, *energyIcons[4];
 constexpr float ENERGY_ROW_Y[4] = {106, 126, 145, 165};
+// Row labels start here (design px); their icons sit left of it, clear of the ring.
+constexpr float ENERGY_LABEL_X = 52;
 
 void refreshEnergy() {
   const EvccState &s = gState;
-  // As evcc's energy bar and andig's drawFlow(): self-used solar, battery discharge, grid
-  // import, solar export, each its share of the ring from 12 o'clock, with 2-degree gaps.
+  // evcc's "In" bar as a ring: where the power comes from right now. Solar, battery discharge
+  // and grid import, each its share of the ring from 12 o'clock, with 2-degree gaps. Export,
+  // battery charging, house and car are "Out" flows and only in the rows.
   // evcc signs: grid > 0 is import, battery > 0 is discharge.
   auto w = [](float v) { return std::isnan(v) ? 0.0f : v; };
   float pv = w(s.pvW), grid = w(s.gridW), batt = w(s.battW);
-  float out = std::max(-grid, 0.0f);
-  float parts[4] = {std::max(pv - out, 0.0f), std::max(batt, 0.0f), std::max(grid, 0.0f), out};
-  float total = parts[0] + parts[1] + parts[2] + parts[3];
-  showIf(energyIdleArc, total <= 0);  // nothing flows: one grey ring
+  float parts[3] = {std::max(pv, 0.0f), std::max(batt, 0.0f), std::max(grid, 0.0f)};
+  float total = parts[0] + parts[1] + parts[2];
+  showIf(energyIdleArc, total <= 0);  // nothing comes in: one grey ring
   float from = 0;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     float span = total > 0 ? parts[i] / total * 360.0f : 0;
     showIf(energyArcs[i], span > 4);
     if (span > 4) lv_arc_set_bg_angles(energyArcs[i], (int)lroundf(from + 2), (int)lroundf(from + span - 2));
@@ -744,9 +900,12 @@ void refreshEnergy() {
   char kw[16];
   fmtKw(kw, sizeof kw, s.pvW, false);
   lv_label_set_text(energyPvLbl, kw);
-  placeLegendDot(energyPvDot, energyPvLbl, placeRun(energyPvLbl, energyPvUnitLbl, 85), 85);
-  // The grid's ring colour: grey while importing, yellow while exporting.
-  lv_obj_set_style_bg_color(energyGridDot, lv_color_hex(grid < -50.0f ? C_EXPORT : C_GREY), 0);
+  // Sun, value and unit centred as one line.
+  int x = placeRun(energyPvLbl, energyPvUnitLbl, 85);
+  int shift = ((int)((const lv_image_dsc_t *)lv_image_get_src(energyPvIcon))->header.w + P(5)) / 2;
+  lv_obj_set_x(energyPvLbl, lv_obj_get_style_x(energyPvLbl, LV_PART_MAIN) + shift);
+  lv_obj_set_x(energyPvUnitLbl, lv_obj_get_style_x(energyPvUnitLbl, LV_PART_MAIN) + shift);
+  placeIcon(energyPvIcon, energyPvLbl, x + shift, 85);
 
   float watts[4] = {s.gridW, s.homeW, s.connected ? s.chargeW : NAN, s.battW};
   lv_label_set_text(energyNames[2], s.connected && !s.vehicleName.empty() ? s.vehicleName.c_str() : "Auto");
@@ -760,13 +919,20 @@ void refreshEnergy() {
   }
 
   bool battery = gConfig.showHomeBatt && !std::isnan(s.battSoc);
-  for (lv_obj_t *o : {energyNames[3], energyValues[3], energyCaptionLbl, energyBattDot}) {
+  for (lv_obj_t *o : {energyNames[3], energyValues[3], energyCaptionLbl, energyIcons[3]}) {
     if (battery)
       lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
     else
       lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
   }
-  if (battery) lv_label_set_text_fmt(energyCaptionLbl, "Batterie %d %%", (int)s.battSoc);
+  if (battery) {
+    lv_label_set_text_fmt(energyCaptionLbl, "Batterie %d %%", (int)s.battSoc);
+    // evcc's battery icon shows the SoC as its fill; nearest of five levels.
+    const lv_image_dsc_t *levels[5] = {ICON(battery0, row), ICON(battery25, row), ICON(battery50, row),
+                                       ICON(battery75, row), ICON(battery100, row)};
+    int level = (int)lroundf(std::min(std::max(s.battSoc, 0.0f), 100.0f) / 25.0f);
+    lv_image_set_src(energyIcons[3], levels[level]);
+  }
 }
 
 void energyTapCb(lv_event_t *) { enterHome(); }
@@ -774,13 +940,13 @@ void energyTapCb(lv_event_t *) { enterHome(); }
 lv_obj_t *buildEnergy() {
   lv_obj_t *s = pageScreen(1);
 
-  const uint32_t colors[4] = {C_GREEN, C_BATTERY, C_GREY, C_EXPORT};
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t *a = arcObj(s);
+  const uint32_t colors[3] = {C_GREEN, C_BATTERY, C_GREY};
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t *a = arcObj(gPageRing[1]);
     lv_obj_set_style_arc_rounded(a, false, LV_PART_MAIN);  // square ends, as in the design
     lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(a, lv_color_hex(i < 4 ? colors[i] : C_GREY), LV_PART_MAIN);
-    if (i < 4)
+    lv_obj_set_style_arc_color(a, lv_color_hex(i < 3 ? colors[i] : C_GREY), LV_PART_MAIN);
+    if (i < 3)
       energyArcs[i] = a;
     else
       energyIdleArc = a;
@@ -798,7 +964,7 @@ lv_obj_t *buildEnergy() {
     energyNames[i] = label(s, F().med, C_GREY);
     lv_label_set_text(energyNames[i], names[i]);
     lv_obj_set_style_text_align(energyNames[i], LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_align(energyNames[i], LV_ALIGN_TOP_LEFT, P(45), topForBaseline(energyNames[i], ENERGY_ROW_Y[i]));
+    lv_obj_align(energyNames[i], LV_ALIGN_TOP_LEFT, P(ENERGY_LABEL_X), topForBaseline(energyNames[i], ENERGY_ROW_Y[i]));
     energyValues[i] = label(s, F().med, C_WHITE);
     lv_obj_set_style_text_align(energyValues[i], LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(energyValues[i], LV_ALIGN_TOP_RIGHT, -(SZ() - P(195)),
@@ -808,12 +974,15 @@ lv_obj_t *buildEnergy() {
   energyCaptionLbl = label(s, F().small, C_GREY);
   placeCentered(energyCaptionLbl, 185);
 
-  // Legend dots tie the ring's colours to the text: solar, grid, battery.
-  energyPvDot = dotObj(s, P(LEGEND_DOT), C_GREEN);
-  energyGridDot = dotObj(s, P(LEGEND_DOT), C_GREY);
-  placeLegendDot(energyGridDot, energyNames[0], P(45), ENERGY_ROW_Y[0]);
-  energyBattDot = dotObj(s, P(LEGEND_DOT), C_BATTERY);
-  placeLegendDot(energyBattDot, energyNames[3], P(45), ENERGY_ROW_Y[3]);
+  // evcc's icons: sources in their ring colour (sun, pylon, battery), consumers grey.
+  energyPvIcon = iconObj(s, ICON(sun, big), C_GREEN);
+  const lv_image_dsc_t *rowIcons[4] = {ICON(powersupply, row), ICON(home, row), ICON(car3, row),
+                                       ICON(battery50, row)};
+  const uint32_t rowColors[4] = {C_GREY, C_GREY, C_GREY, C_BATTERY};
+  for (int i = 0; i < 4; i++) {
+    energyIcons[i] = iconObj(s, rowIcons[i], rowColors[i]);
+    placeIcon(energyIcons[i], energyNames[i], P(ENERGY_LABEL_X), ENERGY_ROW_Y[i]);
+  }
 
   return s;
 }
@@ -828,12 +997,27 @@ void enterEnergy() {
 // -- Plan: 24h hourly ring, departure time, target, charge window. ----------
 
 SegRing planRing;
+lv_obj_t *planNowDot;
 lv_obj_t *planHotspot, *planCaptionLbl, *planTimeLbl, *planTargetLbl, *planNoPlanLbl, *planHintLbl;
 
 void refreshPlan() {
   const EvccState &s = gState;
   lv_opa_t opa = s.valid ? LV_OPA_COVER : LV_OPA_50;
-  for (int h = 0; h < PLAN_HOURS; h++) planRing.color(h, s.hasPlan ? C_DARKGREEN : C_SEG, opa);
+  // andig's 24 h clock, midnight on top (segment h = hour h): the hours evcc plans to charge in
+  // bright green, the cheapest third of the price range dark green (all hours with a flat
+  // price), other hours grey; hours without a price forecast are not drawn.
+  PlanColor colors[24];
+  planRingColors(s.planHours, s.planHourCount, s.planFrom, s.planTo, colors);
+  for (int h = 0; h < PLAN_HOURS; h++) {
+    showIf(planRing.seg[h], colors[h] != PLAN_NONE);
+    planRing.color(h, colors[h] == PLAN_PLANNED ? C_GREEN : colors[h] == PLAN_CHEAP ? C_DARKGREEN : C_SEG, opa);
+  }
+  // White dot at the current time, once the clock is set.
+  time_t now = time(nullptr);
+  struct tm local;
+  bool clock = now > 1700000000 && localtime_r(&now, &local);
+  showIf(planNowDot, clock);
+  if (clock) moveDot(planNowDot, (local.tm_hour * 60 + local.tm_min) / 4.0f - 90);
 
   bool plan = s.connected && s.hasPlan;
   for (lv_obj_t *o : {planCaptionLbl, planTimeLbl, planTargetLbl}) {
@@ -876,7 +1060,8 @@ void planTapCb(lv_event_t *) { enterHome(); }
 lv_obj_t *buildPlan() {
   lv_obj_t *s = pageScreen(2);
 
-  planRing.build(s, PLAN_HOURS, 2.0f, false);  // square ends, as in the design
+  planRing.build(gPageRing[2], PLAN_HOURS, 2.0f, false);  // square ends, as in the design
+  planNowDot = ringDot(gPageRing[2], P(6), C_WHITE, C_WHITE, 0);
   planHotspot = fullHotspot(s);
   lv_obj_add_event_cb(planHotspot, planTapCb, LV_EVENT_CLICKED, nullptr);
 
@@ -939,8 +1124,34 @@ void uiScreensBegin(const Config &cfg) {
   gScrLimit = buildLimit();
   gScrEnergy = buildEnergy();
   gScrPlan = buildPlan();
+  buildPageDots();  // before the sleep layer (gBlank), which must cover them
 
   enterEnergy();
+}
+
+// While the display is off, an all-black layer covers everything, so no still image sits on the
+// panel (and nothing behind it needs drawing). It also takes the touch that wakes the display.
+lv_obj_t *gBlank = nullptr;
+
+void uiScreensSetAsleep(bool asleep) {
+  gAsleep = asleep;
+  if (!homeSweepArc) return;  // screens not built yet (setup mode)
+  updateSweep();
+  if (!gBlank) {
+    gBlank = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(gBlank);
+    lv_obj_set_size(gBlank, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(gBlank, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(gBlank, LV_OPA_COVER, 0);
+    lv_obj_add_flag(gBlank, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (asleep) {
+    lv_obj_remove_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
+    lv_refr_now(nullptr);  // draw the picture before the backlight comes on
+  }
 }
 
 void uiScreensSetState(const EvccState &state, const Config &cfg) {
@@ -983,11 +1194,14 @@ void uiScreensHandleRotate(int dir) {
       gLastActivity = lv_tick_get();
       gLpPick.step(dir);
       break;
-    case SCREEN_LIMIT:
-      gLimitPreview = nextLimitValue(gLimitPreview, dir, gState.socKnown);
+    case SCREEN_LIMIT: {
+      int next = nextLimitValue(gLimitPreview, dir, gState.socKnown);
+      hapticPlay(next == gLimitPreview ? HAPTIC_BUMP : HAPTIC_TICK);  // bump at 0 / 100 %
+      gLimitPreview = next;
       gLastActivity = lv_tick_get();
       renderLimitPreview();
       break;
+    }
     default:
       break;  // Energy flow / Plan don't respond to rotation.
   }
@@ -1022,7 +1236,11 @@ void uiScreensTick() {
   // A picker or the limit editor left alone closes without changing anything; only a press
   // (or a tap on the centre row) takes the choice.
   if (gScreen == SCREEN_MODE && idle > PICKER_IDLE_MS) {
-    enterHome();
+    // Without a press (1.8"), turning is enough: the chosen mode is taken when the picker closes.
+    if (KNOB_HAS_PRESS)
+      enterHome();
+    else
+      confirmMode();
   } else if (gScreen == SCREEN_LOADPOINT && gLpSwitchTo && idle > SWITCH_TIMEOUT_MS) {
     gLpSwitchTo = 0;  // its data never came: show Home anyway
     enterHome();

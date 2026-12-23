@@ -17,23 +17,28 @@ long daysFromCivil(int y, int m, int d) {
   return era * 146097 + doe - 719468;
 }
 
-// RFC 3339 time from evcc ("2023-03-05T06:00:00Z" or "...+01:00") -> local "HH:MM", using the
-// TZ environment variable. evcc's zero time ("0001-01-01T00:00:00Z") means "no plan".
-std::string hhmmFromIso(const char *iso) {
-  if (!iso || !strncmp(iso, "0001-01-01", 10)) return "";
+// RFC 3339 time from evcc ("2023-03-05T06:00:00Z" or "...+01:00") -> epoch seconds.
+// evcc's zero time ("0001-01-01T00:00:00Z") means "none": 0, as does anything unparsable.
+time_t epochFromIso(const char *iso) {
+  if (!iso || !strncmp(iso, "0001-01-01", 10)) return 0;
   int y, mo, d, h, mi, s, n = 0;
-  if (sscanf(iso, "%4d-%2d-%2dT%2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &s, &n) != 6) return "";
+  if (sscanf(iso, "%4d-%2d-%2dT%2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &s, &n) != 6) return 0;
   const char *rest = iso + n;
   while (*rest == '.' || (*rest >= '0' && *rest <= '9')) rest++;  // fractional seconds
   long offset = 0;
   if (*rest == '+' || *rest == '-') {
     int oh = 0, om = 0;
-    if (sscanf(rest + 1, "%2d:%2d", &oh, &om) < 1) return "";
+    if (sscanf(rest + 1, "%2d:%2d", &oh, &om) < 1) return 0;
     offset = (*rest == '-' ? -1 : 1) * (oh * 3600L + om * 60L);
   } else if (*rest != 'Z') {
-    return "";
+    return 0;
   }
-  time_t t = (time_t)(daysFromCivil(y, mo, d) * 86400L + h * 3600L + mi * 60L + s - offset);
+  return (time_t)(daysFromCivil(y, mo, d) * 86400L + h * 3600L + mi * 60L + s - offset);
+}
+
+// Epoch seconds -> local "HH:MM", using the TZ environment variable; 0 -> "".
+std::string hhmm(time_t t) {
+  if (!t) return "";
   struct tm local;
   if (!localtime_r(&t, &local)) return "";
   char buf[6];
@@ -108,12 +113,25 @@ EvccState parseEvccState(const JsonDocument &doc, const Config &cfg) {
   const char *planTimeIso = lp["effectivePlanTime"].is<const char *>()
                                  ? lp["effectivePlanTime"].as<const char *>()
                                  : (lp["planTime"].is<const char *>() ? lp["planTime"].as<const char *>() : "");
-  next.departure = hhmmFromIso(planTimeIso);
-  next.planWindow = "";  // evcc's /api/state has no cheapest-window field; left blank until confirmed
+  next.departure = hhmm(epochFromIso(planTimeIso));
   next.hasPlan = !next.departure.empty();
+  // evcc's projected charge window, as andig/evcc-knob: colours the Plan ring and is shown as text.
+  next.planFrom = (uint32_t)epochFromIso(lp["planProjectedStart"] | "");
+  next.planTo = (uint32_t)epochFromIso(lp["planProjectedEnd"] | "");
+  if (next.planFrom && next.planTo) next.planWindow = hhmm(next.planFrom) + "-" + hhmm(next.planTo);
 
   next.valid = true;
   return next;
+}
+
+int parseForecastHours(const JsonDocument &doc, PlanHour out[PLAN_FORECAST_HOURS]) {
+  int n = 0;
+  for (JsonArrayConst h : doc.as<JsonArrayConst>()) {
+    if (n == PLAN_FORECAST_HOURS) break;
+    if (!h[0].is<uint32_t>() || !h[1].is<float>()) continue;
+    out[n++] = {h[0].as<uint32_t>(), h[1].as<float>()};
+  }
+  return n;
 }
 
 std::string modeRequestPath(const Config &cfg, int mode) {

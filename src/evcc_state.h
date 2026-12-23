@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "plan_ring.h"
+
 struct EvccState {
   bool valid = false;               // last poll succeeded
   float pvW = NAN;
@@ -33,6 +35,9 @@ struct EvccState {
   std::vector<std::string> lpTitles; // titles of all loadpoints, for the loadpoint picker
   int loadpoint = 0;                // 1-based loadpoint this state describes
   std::string departure;            // "HH:MM" target finish time, empty = no plan
-  std::string planWindow;           // "HH:MM-HH:MM" cheapest charge window, empty = no plan
+  std::string planWindow;           // "HH:MM-HH:MM" projected charge window, empty = none
   bool hasPlan = false;
+  uint32_t planFrom = 0, planTo = 0;  // projected charge window, epoch seconds, 0 = none
+  PlanHour planHours[PLAN_FORECAST_HOURS] = {};  // grid price per hour from now (separate fetch)
+  int planHourCount = 0;
 };

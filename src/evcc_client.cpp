@@ -19,6 +19,9 @@ volatile bool g_pendingLimitSocKnown = true;
 volatile uint32_t g_writeSeq = 0;
 volatile int g_pendingLoadpoint = -1;
 TaskHandle_t g_task = nullptr;
+// Grid price forecast for the Plan ring, fetched apart from the poll: it changes at most hourly.
+PlanHour g_hours[PLAN_FORECAST_HOURS];
+int g_hourCount = 0;
 String g_authCookie;
 
 String url(const char *path) { return String(g_cfg.evccUrl.c_str()) + path; }
@@ -92,11 +95,57 @@ void buildStateFilter(JsonDocument &filter) {
     lp["planEnergy"] = true;
     lp["effectivePlanTime"] = true;
     lp["planTime"] = true;
+    lp["planProjectedStart"] = true;
+    lp["planProjectedEnd"] = true;
   }
+}
+
+// "?jq=" value: evcc's jq expressions contain characters that are not allowed in a URL.
+String urlencode(const char *s) {
+  String out;
+  for (; *s; s++) {
+    char ch = *s;
+    if (isalnum((unsigned char)ch) || strchr("-_.~", ch)) {
+      out += ch;
+    } else {
+      char hex[4];
+      snprintf(hex, sizeof hex, "%%%02X", (unsigned char)ch);
+      out += hex;
+    }
+  }
+  return out;
+}
+
+// Fetches the hourly grid price forecast (FORECAST_JQ). The filter keeps only an array, so an
+// evcc without jq support (whole state as an object) leaves nothing behind.
+bool fetchForecast() {
+  uint32_t t0 = millis();
+  HTTPClient http;
+  http.setTimeout(3000);
+  if (!http.begin(url((String("/api/state?jq=") + urlencode(FORECAST_JQ)).c_str()))) return false;
+  http.useHTTP10(true);
+  addAuth(http);
+  int code = http.GET();
+  JsonDocument filter;
+  filter[0] = true;
+  JsonDocument doc;
+  bool ok = code == 200 &&
+            !deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter)) &&
+            doc.is<JsonArray>();
+  http.end();
+  Serial.printf("evcc: forecast http %d, %d hours, %lu ms\n", code, ok ? (int)doc.size() : 0,
+                (unsigned long)(millis() - t0));
+  if (!ok) return false;
+  g_hourCount = parseForecastHours(doc, g_hours);
+  return true;
 }
 
 void publish(EvccState next) {
   next.updatedAt = millis();
+  // Prices from the last forecast, on every state, failed polls included: the Plan ring then
+  // stays, dimmed, instead of vanishing. The plan window comes from the poll itself.
+  for (int i = 0; i < g_hourCount; i++) next.planHours[i] = g_hours[i];
+  next.planHourCount = g_hourCount;
   static bool wasOk = false;
   if (!next.error.empty()) {
     Serial.printf("evcc: %s (rssi %d)\n", next.error.c_str(), (int)WiFi.RSSI());
@@ -104,6 +153,11 @@ void publish(EvccState next) {
     Serial.printf("evcc: ok (rssi %d)\n", (int)WiFi.RSSI());
   }
   wasOk = next.error.empty();
+  static bool hadData = false;
+  if (wasOk && !hadData) {
+    hadData = true;
+    Serial.printf("evcc: first data %lu ms after boot\n", (unsigned long)millis());
+  }
   xSemaphoreTake(g_lock, portMAX_DELAY);
   g_state = next;
   xSemaphoreGive(g_lock);
@@ -220,7 +274,17 @@ void task(void *) {
       g_pendingLimit = -1;
       postLimit(limit, g_pendingLimitSocKnown);
     }
+    // Forecast every 5 minutes once the clock is set; after a failure again in 1 minute.
+    static uint32_t forecastAt = 0, forecastWait = 0;
+    if (WiFi.status() == WL_CONNECTED && time(nullptr) > 1700000000 &&
+        (forecastAt == 0 || millis() - forecastAt > forecastWait)) {
+      forecastWait = fetchForecast() ? 5 * 60 * 1000 : 60 * 1000;
+      forecastAt = millis() | 1;
+    }
+    uint32_t pollAt = millis();
     poll();
+    if (millis() - pollAt > 1000)
+      Serial.printf("evcc: slow poll, %lu ms\n", (unsigned long)(millis() - pollAt));
     // Sleeps until the next poll, or until a write or loadpoint switch wakes it early.
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(g_cfg.pollMs));
   }

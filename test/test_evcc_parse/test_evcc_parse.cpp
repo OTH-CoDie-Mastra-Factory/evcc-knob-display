@@ -211,6 +211,43 @@ static void test_limit_request_path_rejects_negative_value() {
   TEST_ASSERT_EQUAL_STRING("", limitRequestPath(cfg, -1, true).c_str());
 }
 
+static void test_plan_window_from_projected_start_and_end() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"loadpoints": [{"connected": true, "mode": "smart",
+    "effectivePlanTime": "2026-01-15T06:00:00Z",
+    "planProjectedStart": "2026-01-15T02:00:00Z", "planProjectedEnd": "2026-01-15T04:30:00Z"}]})");
+  EvccState s = parseEvccState(doc, testConfig());
+  TEST_ASSERT_EQUAL_UINT32(1768442400u, s.planFrom);
+  TEST_ASSERT_EQUAL_UINT32(1768451400u, s.planTo);
+  TEST_ASSERT_EQUAL_STRING("03:00-05:30", s.planWindow.c_str());
+}
+
+static void test_no_projected_window_leaves_it_empty() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"loadpoints": [{"connected": true, "mode": "smart",
+    "planProjectedStart": null, "planProjectedEnd": "0001-01-01T00:00:00Z"}]})");
+  EvccState s = parseEvccState(doc, testConfig());
+  TEST_ASSERT_EQUAL_UINT32(0u, s.planFrom);
+  TEST_ASSERT_EQUAL_UINT32(0u, s.planTo);
+  TEST_ASSERT_EQUAL_STRING("", s.planWindow.c_str());
+}
+
+static void test_parses_hourly_forecast() {
+  JsonDocument doc;
+  deserializeJson(doc, "[[1797847200,0.2719],[1797850800,0.31],[\"bad\"]]");
+  PlanHour h[PLAN_FORECAST_HOURS];
+  TEST_ASSERT_EQUAL(2, parseForecastHours(doc, h));
+  TEST_ASSERT_EQUAL_UINT32(1797850800u, h[1].start);
+  TEST_ASSERT_EQUAL_FLOAT(0.31f, h[1].price);
+}
+
+static void test_forecast_that_is_not_an_array_has_no_hours() {
+  JsonDocument doc;
+  deserializeJson(doc, R"({"pvPower": 1})");
+  PlanHour h[PLAN_FORECAST_HOURS];
+  TEST_ASSERT_EQUAL(0, parseForecastHours(doc, h));
+}
+
 int main(int argc, char **argv) {
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // as on the device
   tzset();
@@ -230,5 +267,9 @@ int main(int argc, char **argv) {
   RUN_TEST(test_limit_request_path_soc_known);
   RUN_TEST(test_limit_request_path_soc_unknown_uses_energy);
   RUN_TEST(test_limit_request_path_rejects_negative_value);
+  RUN_TEST(test_plan_window_from_projected_start_and_end);
+  RUN_TEST(test_no_projected_window_leaves_it_empty);
+  RUN_TEST(test_parses_hourly_forecast);
+  RUN_TEST(test_forecast_that_is_not_an_array_has_no_hours);
   return UNITY_END();
 }

@@ -30,5 +30,9 @@ void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs);
 // Drives the 3s-idle auto-confirm on the Mode picker and SoC limit editor.
 void uiScreensTick();
 
+// The display went dark (true) or lit again (false): pauses animations and shows an all-black
+// screen while dark; on wake redraws at once, before the caller turns the backlight on.
+void uiScreensSetAsleep(bool asleep);
+
 // True once after the loadpoint picker confirmed a different loadpoint (1-based in `loadpoint`).
 bool uiScreensTakeLoadpointChange(int &loadpoint);

@@ -44,12 +44,18 @@ void lvglFlushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *pxMap) {
 }
 
 void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
+  // On release the controller reports no position (0, 0): keep the last pressed point, so a
+  // tap is handled where the finger was (LVGL's click comes on release).
+  static lv_point_t last = {SCREEN_W / 2, SCREEN_H / 2};
   TouchPoint pt = touchCst8xxRead();
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-  // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
-  // in its own frame, so touch gets the same mirroring as the pixels.
-  data->point.x = SCREEN_W - 1 - pt.x;
-  data->point.y = SCREEN_H - 1 - pt.y;
+  if (pt.pressed) {
+    // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
+    // in its own frame, so touch gets the same mirroring as the pixels.
+    last.x = SCREEN_W - 1 - pt.x;
+    last.y = SCREEN_H - 1 - pt.y;
+  }
+  data->point = last;
 }
 
 }  // namespace
@@ -74,8 +80,12 @@ void displayBegin(const Config &) {
   // never redraws or polls touch.
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lvDisplay = lv_display_create(SCREEN_W, SCREEN_H);
+  // LVGL draws into fast internal RAM (drawing into PSRAM made a full redraw ~4x slower);
+  // PSRAM only if internal RAM is short.
   size_t bufPixels = (size_t)SCREEN_W * 40;
-  drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+  drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!drawBuf)
+    drawBuf = (lv_color_t *)heap_caps_malloc(bufPixels * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
   lv_display_set_buffers(lvDisplay, drawBuf, nullptr, bufPixels * sizeof(lv_color_t),
                           LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(lvDisplay, lvglFlushCb);

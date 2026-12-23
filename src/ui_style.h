@@ -15,9 +15,8 @@ constexpr uint32_t C_GREEN = 0x0FDE41;      // lit ring, highlighted text
 constexpr uint32_t C_DARKGREEN = 0x0B5C26;  // second ring tone
 constexpr uint32_t C_PILL = 0x0B3D1C;       // mode chip background
 constexpr uint32_t C_WHITE = 0xFFFFFF;      // primary text
-// Energy flow ring only, never text (andig/evcc-knob, as evcc's energy bar).
+// Energy flow ring and icons only, never text (andig/evcc-knob, as evcc's energy bar).
 constexpr uint32_t C_BATTERY = 0x0BA631;    // battery discharge
-constexpr uint32_t C_EXPORT = 0xFFCC00;     // solar export
 
 // The design's fonts, scaled to the panel. NUMxx hold only "0123456789.:-+% ".
 struct Fonts {

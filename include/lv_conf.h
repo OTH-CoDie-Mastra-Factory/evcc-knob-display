@@ -21,7 +21,7 @@
 
 #define LV_COLOR_DEPTH 16
 
-#define LV_DEF_REFR_PERIOD 33
+#define LV_DEF_REFR_PERIOD 16  // up to 60 frames/s while animating
 
 // The tick source is set at runtime with lv_tick_set_cb() in the display drivers
 // (LVGL 8's LV_TICK_CUSTOM no longer exists in LVGL 9).
