@@ -1,5 +1,5 @@
 // LVGL display + touch bring-up for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8 (ST77916 QSPI
-// panel, 360x360, CST816 touch). Pins, panel init, mount and touch mirroring follow the
+// panel, 360x360, CST816 touch). Pins and panel init follow the
 // community's verified references for this board: teetotum-rs/firmware (docs/hardware),
 // xon94010/WiimKnob and IngoDuesentrieb/esp32-s3-knob-hardware-explorer. Not yet run here on
 // a unit of our own.
@@ -50,10 +50,10 @@ void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
   TouchPoint pt = touchCst8xxRead();
   data->state = pt.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   if (pt.pressed) {
-    // The panel is mounted turned by 180 degrees (MADCTL 0xC0) and the touch controller reports
-    // in its own frame, so touch gets the same mirroring as the pixels.
-    last.x = SCREEN_W - 1 - pt.x;
-    last.y = SCREEN_H - 1 - pt.y;
+    // The board is mounted with the USB-C port at the bottom; then the panel's own frame is
+    // upright (rotation 0), and the touch controller reports in that same frame.
+    last.x = pt.x;
+    last.y = pt.y;
   }
   data->point = last;
 }
@@ -66,9 +66,10 @@ void displayBegin(const Config &) {
 
   bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2,
                                PIN_LCD_D3);
-  // Rotation 2 = MADCTL 0xC0 (the panel is mounted upside down); ips = true keeps inversion
-  // on, as the factory does after its table.
-  gfx = new Arduino_ST77916(bus, PIN_LCD_RST, 2 /* rotation */, true /* IPS */, SCREEN_W,
+  // Rotation 0 = MADCTL 0x00: upright with the USB-C port at the bottom (rotation 2 would turn
+  // the picture for the port at the top). ips = true keeps inversion on, as the factory does
+  // after its table.
+  gfx = new Arduino_ST77916(bus, PIN_LCD_RST, 0 /* rotation */, true /* IPS */, SCREEN_W,
                              SCREEN_H, 0, 0, 0, 0, st77916_knob18_init_operations,
                              sizeof(st77916_knob18_init_operations));
   gfx->begin(80000000);  // 80 MHz QSPI, verified on this panel by WiimKnob and teetotum

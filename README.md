@@ -49,7 +49,8 @@ Development and testing happen mainly on the 1.8". The 2.1" build is compiled by
 and was last tested on hardware in December 2026.
 
 **Mounting:** both boards are light enough for strong double-sided tape, for example on a wooden wall
-next to the wallbox. For an almost invisible power supply, use a flat USB-C cable with 90° plugs at
+next to the wallbox. Mount the 1.8" with its USB-C port at the bottom: the picture is upright
+that way. For an almost invisible power supply, use a flat USB-C cable with 90° plugs at
 both ends (sold as "USB-C flat cable 90°", e.g. in 75 and 150 mm), which lies flat against the wall
 from the display to a USB-C power supply or wall socket.
 
