@@ -335,6 +335,13 @@ Spec: issue #8 (over-the-air updates).
   6 hours, a failed check included. A check that falls due within 60 s of knob or touch input is
   postponed by 5 minutes; one that falls due offline waits for WiFi.
 - The settings page's "Check for updates now" (POST `/update`) starts a check at once.
+- `GET /screenshot` returns the current display (active screen with the top layer: page dots, notices,
+  sleep cover) as a 24-bit BMP, for docs and bug reports.
+- Settings and setup pages: evcc's web UI look without its logo: Montserrat (served by the device,
+  Latin subset), grey page with white round boxes, uppercase bold section headings, green primary
+  buttons; dark (evcc's dark colours) when the browser prefers dark. The settings page has the
+  sections Display (wake duration) and Firmware (version, board, last update check, "Check for
+  updates now"); the setup page WiFi and evcc. Field values are HTML-escaped.
 - Install decision: only a strictly newer semantic version (numeric, no downgrades), only if it fits
   the update slot, never one that was rolled back before; a `dev` build never updates. A manifest
   without a valid version, an https URL, a 64-hex sha256 and a size is a failed check.
