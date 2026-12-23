@@ -142,9 +142,11 @@ is true of the normal `/` settings page described above.
 Every push and pull request runs the native unit tests, then builds both board firmwares
 (`elecrow-knob-2p1`, `esp32s3-knob-1p8`) once each without `include/secrets.h` (proving it is
 truly optional), then builds each again with placeholder credentials in GitHub Actions
-(`.github/workflows/firmware.yml`); the resulting `bootloader.bin`, `partitions.bin`, and
-`firmware.bin` from the second build of each board are downloadable from the workflow run as
-`firmware-elecrow-knob-2p1` / `firmware-esp32s3-knob-1p8` artifacts. Pushing a `vX.Y.Z` tag
+(`.github/workflows/firmware.yml`) to prove that path compiles too. The `bootloader.bin`,
+`partitions.bin`, and `firmware.bin` from the first build, without `secrets.h`, are downloadable from
+the workflow run as `firmware-elecrow-knob-2p1` / `firmware-esp32s3-knob-1p8` artifacts and are
+what a release publishes: a new device flashed with them starts the setup portal, and a device
+with stored settings keeps them. Pushing a `vX.Y.Z` tag
 builds with that version (`FW_VERSION`, e.g. `1.3.0`; other builds report `dev`) and attaches,
 per board, `bootloader-<env>.bin`, `partitions-<env>.bin`, `firmware-<env>.bin` and the update
 manifest `manifest-<env>.json` (`tools/mkmanifest.sh`) to a GitHub Release.
@@ -163,10 +165,9 @@ survive. The new version must reach WiFi and evcc data within 5 minutes, or it i
 previous one and not installed again. A power cut during the download leaves the old version
 running. A `dev` build never updates itself.
 
-The CI build compiles against the placeholder values in `include/secrets.example.h`, since
-real WiFi/evcc credentials are never available to CI. This proves the firmware compiles and is
-flashable, but it will not connect to any real network or evcc instance — flashing a working
-device still requires a local build with a real `include/secrets.h` as described above.
+Real WiFi/evcc credentials are never available to CI. The published binaries carry none: a device
+flashed with them starts the setup portal ([Setup mode](#setup-mode-captive-portal)), where
+WiFi and evcc are entered. A local build with a real `include/secrets.h` skips that step.
 
 ## Running the unit tests
 
