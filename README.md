@@ -157,6 +157,7 @@ The full behaviour, screen by screen, is specified in
 - [evcc](https://github.com/evcc-io/evcc) (MIT): the energy flow icons ([@h2d2/shopicons](https://github.com/H2D2-Design/h2d2-shopicons), Apache-2.0, and evcc's battery icon), the colours, and the web pages' look.
 - [andig/evcc-knob](https://github.com/andig/evcc-knob): the screens and controls this firmware follows.
 - [flushbug/wallbox-knob-display](https://github.com/flushbug/wallbox-knob-display) (GPL-3.0): the project this firmware was ported from. Parts of its evcc client (login, writing mode and limit) and of its evcc state parsing are still in here.
+- [tobymarks/evcc-garage-display](https://github.com/tobymarks/evcc-garage-display): inspiration, among other things for updates over WiFi (OTA).
 - [teetotum-rs/firmware](https://github.com/teetotum-rs/firmware) (Apache-2.0): the 1.8" panel's init sequence.
 - [Montserrat](https://github.com/JulietaUla/Montserrat) (SIL Open Font License 1.1).
 - [LVGL](https://lvgl.io) (MIT) and [ArduinoJson](https://arduinojson.org) (MIT).
