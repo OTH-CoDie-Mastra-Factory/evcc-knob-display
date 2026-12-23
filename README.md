@@ -45,14 +45,15 @@ on-screen text is German, using evcc's terms.
 Both run the same firmware; each has its own build. The 1.8" knob has no press: what a press does on
 the 2.1", a tap does on the 1.8".
 
+Development and testing happen mainly on the 1.8". The 2.1" build is compiled by CI for every change
+and was last tested on hardware in December 2026.
+
 **Mounting:** both boards are light enough for strong double-sided tape, for example on a wooden wall
 next to the wallbox. For an almost invisible power supply, use a flat USB-C cable with 90° plugs at
 both ends (sold as "USB-C flat cable 90°", e.g. in 75 and 150 mm), which lies flat against the wall
 from the display to a USB-C power supply or wall socket.
 
 ## Install
-
-### From a release (no build tools)
 
 Download the three files for your board from the [latest release](../../releases/latest) and flash
 them with [esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`). For the
@@ -70,14 +71,7 @@ For the 2.1" board, use the `elecrow-knob-2p1` files instead. (esptool 4.x spell
 If esptool reports "This chip is ESP32, not ESP32-S3" on the 1.8" board, turn the USB-C plug over:
 one side of its socket reaches a second, helper chip.
 
-### From source
-
-With [PlatformIO](https://platformio.org/):
-
-```sh
-pio run -e esp32s3-knob-1p8 -t upload     # 1.8" board
-pio run -e elecrow-knob-2p1 -t upload     # 2.1" board
-```
+To build it yourself instead, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Setup
 

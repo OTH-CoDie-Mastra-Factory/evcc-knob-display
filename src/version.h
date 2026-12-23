@@ -15,4 +15,4 @@
 #define FW_ENV "native"
 #endif
 
-#define FW_REPO "OTH-CoDie-Mastra-Factory/evcc-knob-display"
+#define FW_REPO "mheckner/evcc-knob-display"

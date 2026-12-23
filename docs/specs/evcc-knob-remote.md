@@ -1,7 +1,7 @@
 # evcc knob remote: Home / Mode / Limit / Energy flow / Plan
 
-**Status:** approved spec, not yet implemented — see the [README](../../README.md) for current
-firmware capability.
+**Status:** implemented. The [README](../../README.md) describes the firmware for users; this spec is the
+detailed behaviour, screen by screen.
 
 **Prototype:** https://oth-codie-mastra-factory.github.io/evcc-knob-display-concept/prototypes/1-touch/ (v10) · **Concept issue:** [evcc-knob-display-concept#1](https://github.com/OTH-CoDie-Mastra-Factory/evcc-knob-display-concept/issues/1)
 

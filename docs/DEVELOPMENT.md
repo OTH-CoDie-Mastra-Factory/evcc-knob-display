@@ -3,6 +3,17 @@
 How this firmware is built, tested and changed. For what it does and how to install it, see the
 [README](../README.md); the behaviour is specified in [`specs/evcc-knob-remote.md`](specs/evcc-knob-remote.md).
 
+## Building from source
+
+With [PlatformIO](https://platformio.org/):
+
+```sh
+pio run -e esp32s3-knob-1p8 -t upload     # 1.8" board
+pio run -e elecrow-knob-2p1 -t upload     # 2.1" board
+```
+
+Builds from source report the version `dev` and never update themselves over the air.
+
 ## Building with your own defaults
 
 `include/secrets.h` is optional. If present, it provides WiFi/evcc defaults that are imported into
