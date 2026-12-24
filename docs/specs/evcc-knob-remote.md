@@ -47,6 +47,8 @@ fleet view.
 - Vehicle picker and RFID tag assignment: this hardware has no RFID reader and only one vehicle is
   configured per loadpoint (D-005).
 - WiFi setup mode, the settings page, and OTA updates: unchanged, as they are today (D-009).
+  Later additions to the setup screen and pages (German text, password eye, connection test) are
+  described under "Firmware version and update check" below; the setup flow itself is unchanged.
 - Any multi-loadpoint or multi-chargepoint view: the device shows and controls one loadpoint at a time
   (switchable in the loadpoint picker).
 - andig's always-charge modes (Smart 1×, Smart ∞): the mode picker keeps the configured modes.
@@ -339,9 +341,20 @@ Spec: issue #8 (over-the-air updates).
   sleep cover) as a 24-bit BMP, for docs and bug reports.
 - Settings and setup pages: evcc's web UI look without its logo: Montserrat (served by the device,
   Latin subset), grey page with white round boxes, uppercase bold section headings, green primary
-  buttons; dark (evcc's dark colours) when the browser prefers dark. The settings page has the
-  sections Display (wake duration) and Firmware (version, board, last update check, "Check for
-  updates now"); the setup page WiFi and evcc. Field values are HTML-escaped.
+  buttons; dark (evcc's dark colours) when the browser prefers dark. The pages are in German. The
+  settings page has the sections Anzeige (wake duration) and Firmware (version, board, last update
+  check, "Jetzt nach Updates suchen"); the setup page WLAN and evcc. Field values are HTML-escaped.
+- Password fields have an eye button that shows/hides the text.
+- Setup screen on the device: "Einrichtung", then "1. WLAN beitreten" with the AP name and
+  "2. Im Browser öffnen" with `http://192.168.4.1`, in the app's fonts.
+- Setup page "Verbindung testen" (issue #37): POST `/test` with the form (validated like saving;
+  blank passwords mean the stored ones) starts a test and saves nothing; GET `/test` returns
+  `{"running","ok","msg"}`. The device joins the entered WLAN (AP stays up, 15 s limit), then checks
+  evcc: `GET /api/state` (reachable, has `loadpoints`, the entered loadpoint exists, its title), and
+  the token (`/api/auth/status`) or password (`/api/auth/login`). The page shows one German line:
+  the first problem (WLAN not found / password wrong, evcc not reachable / HTTP error / not evcc,
+  loadpoint missing, password or token wrong) or "Alles ok … Ladepunkt n „title“". Afterwards STA
+  goes back to the stored WLAN. Saving waits while a test runs; only "Speichern" finishes setup.
 - Install decision: only a strictly newer semantic version (numeric, no downgrades), only if it fits
   the update slot, never one that was rolled back before; a `dev` build never updates. A manifest
   without a valid version, an https URL, a 64-hex sha256 and a size is a failed check.

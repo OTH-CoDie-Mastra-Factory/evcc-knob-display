@@ -30,3 +30,7 @@ void webServerSetSetupMode(bool active);
 // Returns true once if the setup form was submitted and validated successfully since the
 // last call (settings already saved to cfg/storage by the handler), and clears the latch.
 bool webServerTakeSetupSaved();
+
+// True while the setup page's connection test runs: it joins the entered WiFi, which must not
+// count as "the stored WiFi is back" (main.cpp closes setup mode on that).
+bool webServerSetupTestRunning();

@@ -152,7 +152,8 @@ void handleSetupModeLoop(uint32_t now) {
     return;
   }
 
-  if (!setupOpenedBecauseUnconfigured && WiFi.status() == WL_CONNECTED) {
+  if (!setupOpenedBecauseUnconfigured && !webServerSetupTestRunning() &&
+      WiFi.status() == WL_CONNECTED) {
     // Stored WiFi reconnected in the background while setup was open for a WiFi failure
     // or a manual long-press -- no need to keep the portal open.
     wifiRetryStartedAt = 0;

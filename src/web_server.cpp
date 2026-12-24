@@ -3,11 +3,14 @@
 #include "web_server.h"
 
 #include <DNSServer.h>
+#include <WiFi.h>
 #include <algorithm>
+#include <cstring>
 #include <WebServer.h>
 #include <lvgl.h>
 
 #include "bmp.h"
+#include "evcc_client.h"
 #include "mode_fsm.h"
 #include "settings_store.h"
 #include "setup_mode.h"
@@ -50,6 +53,12 @@ button.outline{color:var(--primary);background:transparent}
 button.outline:hover{color:var(--primary-hover);background:transparent}
 a{color:var(--primary)}a:hover{color:var(--primary-hover)}
 .error{color:var(--danger);font-weight:bold}
+.ok{color:var(--primary);font-weight:bold}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+button:disabled{opacity:.5;cursor:default}
+.pw{position:relative;display:block}.pw input{padding-right:2.5rem}
+.eye{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);display:flex;padding:.25rem;color:var(--muted);background:none;border:0}
+.eye:hover,.eye.on{color:var(--primary);background:none}
 dl{display:grid;grid-template-columns:auto 1fr;gap:.25rem 1rem;margin:0 0 1rem}dt{color:var(--muted)}dd{margin:0}
 )CSS";
 
@@ -67,7 +76,7 @@ String esc(const std::string &raw) {
 }
 
 String pageStart(const char *title) {
-  String html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+  String html = "<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 "<link rel=\"stylesheet\" href=\"/style.css\"><title>";
   html += title;
@@ -82,7 +91,8 @@ String field(const char *label, const char *name, const char *type, const String
   String html = "<label><span>";
   html += label;
   if (hint) html += String(" <small>") + hint + "</small>";
-  html += "</span><input type=\"";
+  bool pw = strcmp(type, "password") == 0;
+  html += pw ? "</span><span class=\"pw\"><input type=\"" : "</span><input type=\"";
   html += type;
   html += "\" name=\"";
   html += name;
@@ -90,47 +100,191 @@ String field(const char *label, const char *name, const char *type, const String
   html += value;
   html += "\" ";
   html += extra;
-  html += "></label>";
+  html += ">";
+  if (pw)
+    html += "<button type=\"button\" class=\"eye\" aria-label=\"Passwort anzeigen\" "
+            "onclick=\"var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
+            "this.classList.toggle('on')\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" "
+            "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\">"
+            "<path d=\"M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"
+            "</svg></button></span>";
+  html += "</label>";
   return html;
 }
 
 String renderPage(const std::string &error = "") {
   String html = pageStart("evcc-knob-display");
   html += "<h1>evcc-knob-display</h1>";
-  html += "<section class=\"box\"><h2>Display</h2>";
+  html += "<section class=\"box\"><h2>Anzeige</h2>";
   if (!error.empty()) html += "<p class=\"error\">" + esc(error) + "</p>";
   html += "<form method=\"POST\" action=\"/settings\">";
-  html += field("Wake duration", "wakeMinutes", "number", String(g_cfg->wakeMinutes), "minutes, 1-1440",
+  html += field("Anzeige an nach Aufwecken", "wakeMinutes", "number", String(g_cfg->wakeMinutes), "Minuten, 1–1440",
                 "min=\"1\" max=\"1440\" inputmode=\"numeric\" required");
-  html += "<button type=\"submit\">Save</button></form></section>";
+  html += "<button type=\"submit\">Speichern</button></form></section>";
   html += "<section class=\"box\"><h2>Firmware</h2><dl><dt>Version</dt><dd>" FW_VERSION "</dd>"
           "<dt>Board</dt><dd>" FW_ENV "</dd>";
   std::string ota = otaLastResult();
-  if (!ota.empty()) html += "<dt>Last update check</dt><dd>" + esc(ota) + "</dd>";
+  if (!ota.empty()) html += "<dt>Letzte Update-Prüfung</dt><dd>" + esc(ota) + "</dd>";
   html += "</dl><form method=\"POST\" action=\"/update\">"
-          "<button class=\"outline\" type=\"submit\">Check for updates now</button></form></section>";
+          "<button class=\"outline\" type=\"submit\">Jetzt nach Updates suchen</button></form></section>";
   html += PAGE_END;
   return html;
 }
 
+// "Verbindung testen": joins the entered WiFi, then checks evcc, in a task of its own; the page
+// polls GET /test. The setup WiFi (AP) stays up throughout, but moves to the router's channel when
+// the device joins, so the phone may drop off for a few seconds.
+const char TEST_JS[] = R"JS(
+var f=document.forms[0],tb=document.getElementById('tb'),sb=document.getElementById('sb'),
+t=document.getElementById('test'),ap=f.dataset.ap;
+function show(m,c){t.textContent=m;t.className=c}
+function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
+tb.onclick=async function(){
+tb.disabled=sb.disabled=true;show('Test startet …','muted');
+try{var r=await fetch('/test',{method:'POST',body:new URLSearchParams(new FormData(f))});
+if(!r.ok){show((await r.json()).msg,'error');tb.disabled=sb.disabled=false;return}}catch(e){}
+var lost=0;
+for(;;){await wait(1000);
+try{var s=await (await fetch('/test',{cache:'no-store'})).json();lost=0;
+if(!s.running){show(s.msg,s.ok?'ok':'error');break}show(s.msg,'muted')}
+catch(e){if(++lost>45){show('Keine Antwort vom Gerät. Ist das Handy noch mit dem WLAN '+ap+' verbunden?','error');break}
+show('Verbindung zum Gerät kurz weg – falls nötig das Handy wieder mit dem WLAN '+ap+' verbinden …','muted')}}
+tb.disabled=sb.disabled=false}
+)JS";
+
+SemaphoreHandle_t g_testLock = nullptr;
+volatile bool g_testRunning = false;
+bool g_testOk = false;
+std::string g_testMsg;
+Config g_testCfg;
+volatile int g_testWifiReason = 0;
+
+void setTestStatus(bool running, bool ok, const std::string &msg) {
+  xSemaphoreTake(g_testLock, portMAX_DELAY);
+  g_testOk = ok;
+  g_testMsg = msg;
+  g_testRunning = running;
+  xSemaphoreGive(g_testLock);
+}
+
+void testTask(void *) {
+  const Config &c = g_testCfg;
+  SetupTestResult r;
+  setTestStatus(true, false, "WLAN „" + c.wifiSsid + "“ wird verbunden …");
+
+  WiFi.disconnect(false, false);
+  delay(300);
+  g_testWifiReason = 0;
+  wifi_event_id_t ev = WiFi.onEvent(
+      [](WiFiEvent_t, WiFiEventInfo_t info) { g_testWifiReason = info.wifi_sta_disconnected.reason; },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.begin(c.wifiSsid.c_str(), c.wifiPass.c_str());
+  uint32_t start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(250);
+  WiFi.removeEvent(ev);
+  r.wifiConnected = WiFi.status() == WL_CONNECTED;
+  r.wifiReason = g_testWifiReason;
+  Serial.printf("setup test: WiFi %s, reason %d\n", r.wifiConnected ? "ok" : "failed", r.wifiReason);
+
+  if (r.wifiConnected) {
+    setTestStatus(true, false, "WLAN ok, evcc wird geprüft …");
+    evccProbe(c, r.evcc);
+    Serial.printf("setup test: evcc HTTP %d, loadpoints %d\n", r.evcc.httpCode, r.evcc.loadpoints);
+  }
+
+  // Back to the stored WiFi (setup mode keeps retrying it), or none on a new device.
+  if (c.wifiSsid != g_cfg->wifiSsid || c.wifiPass != g_cfg->wifiPass || !r.wifiConnected) {
+    WiFi.disconnect(false, false);
+    if (!g_cfg->wifiSsid.empty()) WiFi.begin(g_cfg->wifiSsid.c_str(), g_cfg->wifiPass.c_str());
+  }
+
+  bool ok = false;
+  std::string msg = setupTestMessage(c, r, ok);
+  setTestStatus(false, ok, msg);
+  vTaskDelete(nullptr);
+}
+
+String jsonString(const std::string &raw) {
+  String out = "\"";
+  for (char c : raw) {
+    if (c == '"' || c == '\\') out += '\\';
+    if ((unsigned char)c >= 0x20) out += c;
+  }
+  return out + "\"";
+}
+
+String apSsid() { return WiFi.softAPSSID(); }
+
 String renderSetupPage(const std::string &error = "") {
-  String html = pageStart("evcc-knob-display setup");
-  html += "<h1>evcc-knob-display setup</h1>";
-  html += "<form method=\"POST\" action=\"/setup\">";
+  String html = pageStart("evcc-knob-display einrichten");
+  html += "<h1>evcc-knob-display einrichten</h1>";
+  html += "<form method=\"POST\" action=\"/setup\" data-ap=\"" + esc(apSsid().c_str()) + "\">";
   if (!error.empty()) html += "<p class=\"error\">" + esc(error) + "</p>";
-  html += "<section class=\"box\"><h2>WiFi</h2>";
-  html += field("Network name", "ssid", "text", esc(g_cfg->wifiSsid), nullptr, "autocapitalize=\"off\"");
-  html += field("Password", "wifiPass", "password", "", "blank keeps the current one");
+  html += "<section class=\"box\"><h2>WLAN</h2>";
+  html += field("WLAN-Name", "ssid", "text", esc(g_cfg->wifiSsid), nullptr, "autocapitalize=\"off\"");
+  const char *keep = g_cfg->wifiPass.empty() ? nullptr : "leer lassen = bisheriges behalten";
+  html += field("Passwort", "wifiPass", "password", "", keep);
   html += "</section><section class=\"box\"><h2>evcc</h2>";
-  html += field("evcc URL", "evccUrl", "url", esc(g_cfg->evccUrl), nullptr,
+  html += field("evcc-Adresse", "evccUrl", "url", esc(g_cfg->evccUrl), nullptr,
                 "placeholder=\"http://evcc.local:7070\" autocapitalize=\"off\"");
-  html += field("Loadpoint number", "loadpoint", "number", String(g_cfg->loadpoint), nullptr,
+  html += field("Ladepunkt-Nummer", "loadpoint", "number", String(g_cfg->loadpoint), nullptr,
                 "min=\"1\" inputmode=\"numeric\"");
-  html += field("Password", "evccPass", "password", "", "blank keeps the current one");
-  html += field("API token", "evccToken", "password", "", "blank keeps the current one");
-  html += "</section><button type=\"submit\">Save</button></form>";
+  html += field("Passwort", "evccPass", "password", "",
+                g_cfg->evccPass.empty() ? "falls evcc eines hat" : "leer lassen = bisheriges behalten");
+  html += field("API-Token", "evccToken", "password", "",
+                g_cfg->evccToken.empty() ? "statt Passwort, falls verwendet" : "leer lassen = bisheriges behalten");
+  html += "</section><div class=\"actions\"><button type=\"button\" class=\"outline\" id=\"tb\">"
+          "Verbindung testen</button><button type=\"submit\" id=\"sb\">Speichern</button></div>"
+          "<p id=\"test\"></p></form><script>";
+  html += TEST_JS;
+  html += "</script>";
   html += PAGE_END;
   return html;
+}
+
+// POST /test: starts the connection test with the form as entered (blank passwords mean the
+// stored ones, as for saving). Saves nothing.
+void handleTestStart() {
+  if (!g_setupMode) {
+    g_server.send(404, "text/plain", "Not found");
+    return;
+  }
+  if (g_testRunning) {
+    g_server.send(200, "application/json", "{\"running\":true}");
+    return;
+  }
+  SetupFormInput in;
+  in.ssid = g_server.arg("ssid").c_str();
+  in.wifiPass = g_server.arg("wifiPass").c_str();
+  in.evccUrl = g_server.arg("evccUrl").c_str();
+  in.loadpoint = g_server.arg("loadpoint").c_str();
+  in.evccPass = g_server.arg("evccPass").c_str();
+  in.evccToken = g_server.arg("evccToken").c_str();
+  std::string error;
+  if (!validateSetupForm(*g_cfg, in, g_testCfg, error)) {
+    g_server.send(400, "application/json", "{\"msg\":" + jsonString(error) + "}");
+    return;
+  }
+  if (!g_testLock) g_testLock = xSemaphoreCreateMutex();
+  setTestStatus(true, false, "Test startet …");
+  if (xTaskCreatePinnedToCore(testTask, "setuptest", 8192, nullptr, 1, nullptr, 1) != pdPASS) {
+    setTestStatus(false, false, "Test konnte nicht starten");
+  }
+  g_server.send(200, "application/json", "{\"running\":true}");
+}
+
+// GET /test: the test's progress or result.
+void handleTestStatus() {
+  if (!g_testLock) {
+    g_server.send(200, "application/json", "{\"running\":false,\"ok\":false,\"msg\":\"\"}");
+    return;
+  }
+  xSemaphoreTake(g_testLock, portMAX_DELAY);
+  String json = String("{\"running\":") + (g_testRunning ? "true" : "false") +
+                ",\"ok\":" + (g_testOk ? "true" : "false") + ",\"msg\":" + jsonString(g_testMsg) + "}";
+  xSemaphoreGive(g_testLock);
+  g_server.sendHeader("Cache-Control", "no-store");
+  g_server.send(200, "application/json", json);
 }
 
 void handleStyle() {
@@ -168,8 +322,8 @@ void handleUpdateCheck() {
   g_updateCheckLatch = true;
   String html = pageStart("evcc-knob-display update");
   html += "<h1>evcc-knob-display</h1><section class=\"box\"><h2>Update</h2>"
-          "<p>Checking for updates. The result shows on <a href=\"/\">the settings page</a> in a "
-          "few seconds.</p></section>";
+          "<p>Es wird nach Updates gesucht. Das Ergebnis steht in ein paar Sekunden auf der "
+          "<a href=\"/\">Einstellungsseite</a>.</p></section>";
   html += PAGE_END;
   g_server.send(200, "text/html", html);
 }
@@ -218,7 +372,7 @@ void handleSettings() {
   std::string raw = g_server.arg("wakeMinutes").c_str();
   uint16_t minutes;
   if (!parseWakeMinutes(raw, minutes)) {
-    g_server.send(400, "text/html", renderPage("Invalid wake duration: must be 1-1440 minutes"));
+    g_server.send(400, "text/html", renderPage("Ungültige Dauer: 1 bis 1440 Minuten"));
     return;
   }
 
@@ -232,6 +386,10 @@ void handleSettings() {
 void handleSetup() {
   if (!g_setupMode) {
     g_server.send(404, "text/plain", "Not found");
+    return;
+  }
+  if (g_testRunning) {
+    g_server.send(409, "text/html", renderSetupPage("Der Verbindungstest läuft noch, bitte kurz warten"));
     return;
   }
 
@@ -284,6 +442,8 @@ void webServerBegin(Config &cfg) {
   g_server.on("/update", HTTP_POST, handleUpdateCheck);
   g_server.on("/screenshot", HTTP_GET, handleScreenshot);
   g_server.on("/setup", HTTP_POST, handleSetup);
+  g_server.on("/test", HTTP_POST, handleTestStart);
+  g_server.on("/test", HTTP_GET, handleTestStatus);
   g_server.begin();
 }
 
@@ -323,6 +483,8 @@ void webServerSetSetupMode(bool active) {
     g_server.onNotFound([]() { g_server.send(404, "text/plain", "Not found"); });
   }
 }
+
+bool webServerSetupTestRunning() { return g_testRunning; }
 
 bool webServerTakeSetupSaved() {
   if (!g_setupSavedLatch) return false;

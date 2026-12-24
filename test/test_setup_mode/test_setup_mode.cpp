@@ -200,6 +200,112 @@ static void test_setup_mode_should_not_exit_when_opened_because_unconfigured() {
   TEST_ASSERT_FALSE(setupModeShouldExit(true, 600001));
 }
 
+// --- "Verbindung testen" messages ---
+
+static Config testCfg() {
+  Config c;
+  c.wifiSsid = "Heim";
+  c.evccUrl = "http://192.168.1.10:7070";
+  c.loadpoint = 1;
+  return c;
+}
+
+static SetupTestResult evccOk(int loadpoints = 2, const char *title = "Carport") {
+  SetupTestResult r;
+  r.wifiConnected = true;
+  r.evcc.httpCode = 200;
+  r.evcc.isEvcc = true;
+  r.evcc.loadpoints = loadpoints;
+  r.evcc.title = title;
+  return r;
+}
+
+static void test_message_wifi_not_found() {
+  SetupTestResult r;
+  r.wifiReason = 201;
+  bool ok = true;
+  std::string m = setupTestMessage(testCfg(), r, ok);
+  TEST_ASSERT_FALSE(ok);
+  TEST_ASSERT_TRUE(m.find("nicht gefunden") != std::string::npos);
+  TEST_ASSERT_TRUE(m.find("„Heim“") != std::string::npos);
+}
+
+static void test_message_wifi_wrong_password() {
+  for (int reason : {2, 15, 202, 204}) {
+    SetupTestResult r;
+    r.wifiReason = reason;
+    bool ok = true;
+    std::string m = setupTestMessage(testCfg(), r, ok);
+    TEST_ASSERT_FALSE(ok);
+    TEST_ASSERT_TRUE(m.find("WLAN-Passwort") != std::string::npos);
+  }
+}
+
+static void test_message_wifi_other_reason_and_timeout() {
+  SetupTestResult r;
+  r.wifiReason = 39;
+  bool ok = true;
+  TEST_ASSERT_EQUAL_STRING("Keine Verbindung zum WLAN „Heim“ (Grund 39).",
+                           setupTestMessage(testCfg(), r, ok).c_str());
+  r.wifiReason = 0;
+  TEST_ASSERT_EQUAL_STRING("Keine Verbindung zum WLAN „Heim“.", setupTestMessage(testCfg(), r, ok).c_str());
+  TEST_ASSERT_FALSE(ok);
+}
+
+static void test_message_evcc_unreachable() {
+  SetupTestResult r = evccOk();
+  r.evcc.httpCode = -1;
+  bool ok = true;
+  std::string m = setupTestMessage(testCfg(), r, ok);
+  TEST_ASSERT_FALSE(ok);
+  TEST_ASSERT_TRUE(m.find("nicht erreichbar") != std::string::npos);
+  TEST_ASSERT_TRUE(m.find("http://192.168.1.10:7070") != std::string::npos);
+}
+
+static void test_message_evcc_http_error_and_not_evcc() {
+  SetupTestResult r = evccOk();
+  r.evcc.httpCode = 404;
+  bool ok = true;
+  TEST_ASSERT_TRUE(setupTestMessage(testCfg(), r, ok).find("HTTP 404") != std::string::npos);
+  r = evccOk();
+  r.evcc.isEvcc = false;
+  TEST_ASSERT_TRUE(setupTestMessage(testCfg(), r, ok).find("kein evcc") != std::string::npos);
+  TEST_ASSERT_FALSE(ok);
+}
+
+static void test_message_loadpoint_missing() {
+  Config c = testCfg();
+  c.loadpoint = 3;
+  bool ok = true;
+  TEST_ASSERT_EQUAL_STRING("Ladepunkt 3 gibt es nicht – evcc hat 2.",
+                           setupTestMessage(c, evccOk(2, ""), ok).c_str());
+  TEST_ASSERT_EQUAL_STRING("Ladepunkt 3 gibt es nicht – evcc hat nur einen.",
+                           setupTestMessage(c, evccOk(1, ""), ok).c_str());
+  TEST_ASSERT_FALSE(ok);
+}
+
+static void test_message_wrong_password_and_token() {
+  Config c = testCfg();
+  SetupTestResult r = evccOk();
+  r.evcc.auth = EvccAuthCheck::WRONG;
+  bool ok = true;
+  TEST_ASSERT_TRUE(setupTestMessage(c, r, ok).find("evcc-Passwort") != std::string::npos);
+  c.evccToken = "t";
+  TEST_ASSERT_TRUE(setupTestMessage(c, r, ok).find("API-Token") != std::string::npos);
+  TEST_ASSERT_FALSE(ok);
+}
+
+static void test_message_all_ok() {
+  bool ok = false;
+  TEST_ASSERT_EQUAL_STRING("Alles ok: WLAN verbunden, evcc erreicht, Ladepunkt 1 „Carport“.",
+                           setupTestMessage(testCfg(), evccOk(), ok).c_str());
+  TEST_ASSERT_TRUE(ok);
+  SetupTestResult r = evccOk();
+  r.evcc.auth = EvccAuthCheck::UNKNOWN;
+  TEST_ASSERT_TRUE(setupTestMessage(testCfg(), r, ok).find("nicht prüfen") != std::string::npos);
+  TEST_ASSERT_TRUE(ok);
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_setup_ap_ssid_from_mac);
@@ -222,5 +328,13 @@ int main(int argc, char **argv) {
   RUN_TEST(test_button_held_long_enough);
   RUN_TEST(test_setup_mode_should_exit_after_idle_when_opened_by_button);
   RUN_TEST(test_setup_mode_should_not_exit_when_opened_because_unconfigured);
+  RUN_TEST(test_message_wifi_not_found);
+  RUN_TEST(test_message_wifi_wrong_password);
+  RUN_TEST(test_message_wifi_other_reason_and_timeout);
+  RUN_TEST(test_message_evcc_unreachable);
+  RUN_TEST(test_message_evcc_http_error_and_not_evcc);
+  RUN_TEST(test_message_loadpoint_missing);
+  RUN_TEST(test_message_wrong_password_and_token);
+  RUN_TEST(test_message_all_ok);
   return UNITY_END();
 }

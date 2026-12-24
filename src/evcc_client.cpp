@@ -33,14 +33,13 @@ void addAuth(HTTPClient &http) {
     http.addHeader("Cookie", g_authCookie);
 }
 
-// Logs in with the configured password and remembers evcc's session cookie for later
-// requests. Only relevant when no API token is configured.
-bool login() {
-  if (g_cfg.evccPass.empty()) return false;
-
+// POSTs cfg's password to /api/auth/login. Returns the HTTP code (< 0: no connection) and, on
+// success, evcc's session cookie ("auth=...") in cookie.
+int loginRequest(const Config &cfg, String &cookie) {
+  cookie = "";
   HTTPClient http;
   http.setTimeout(3000);
-  if (!http.begin(url("/api/auth/login"))) return false;
+  if (!http.begin(String(cfg.evccUrl.c_str()) + "/api/auth/login")) return -1;
   http.useHTTP10(true);
 
   const char *headerKeys[] = {"Set-Cookie"};
@@ -48,23 +47,26 @@ bool login() {
   http.addHeader("Content-Type", "application/json");
 
   JsonDocument body;
-  body["password"] = g_cfg.evccPass;
+  body["password"] = cfg.evccPass;
   String payload;
   serializeJson(body, payload);
 
   int code = http.POST(payload);
-  String cookie = http.header("Set-Cookie");
+  String setCookie = http.header("Set-Cookie");
   http.end();
 
-  int semi = cookie.indexOf(';');
-  if (semi > 0) cookie = cookie.substring(0, semi);
+  int semi = setCookie.indexOf(';');
+  if (semi > 0) setCookie = setCookie.substring(0, semi);
+  if (code == 200 && setCookie.startsWith("auth=")) cookie = setCookie;
+  return code;
+}
 
-  if (code == 200 && cookie.startsWith("auth=")) {
-    g_authCookie = cookie;
-    return true;
-  }
-  g_authCookie = "";
-  return false;
+// Logs in with the configured password and remembers evcc's session cookie for later
+// requests. Only relevant when no API token is configured.
+bool login() {
+  if (g_cfg.evccPass.empty()) return false;
+  loginRequest(g_cfg, g_authCookie);
+  return g_authCookie.length() > 0;
 }
 
 // Builds the ArduinoJson filter so deserializeJson only keeps the fields parseEvccState
@@ -324,4 +326,59 @@ void evccClientSetLoadpoint(int loadpoint) {
   g_writeSeq++;
   g_pendingLoadpoint = loadpoint;
   if (g_task) xTaskNotifyGive(g_task);
+}
+
+void evccProbe(const Config &cfg, EvccProbe &out) {
+  out = EvccProbe();
+  String base = cfg.evccUrl.c_str();
+
+  HTTPClient http;
+  http.setTimeout(5000);
+  if (!http.begin(base + "/api/state?jq=del(.forecast)")) {
+    out.httpCode = -1;
+    return;
+  }
+  http.useHTTP10(true);
+  out.httpCode = http.GET();
+  if (out.httpCode == 200) {
+    JsonDocument filter;
+    for (JsonVariant root : {filter.to<JsonVariant>(), filter["result"].to<JsonVariant>()})
+      root["loadpoints"].add<JsonObject>()["title"] = true;
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter))) {
+      JsonArray lps = doc["loadpoints"].is<JsonArray>() ? doc["loadpoints"].as<JsonArray>()
+                                                         : doc["result"]["loadpoints"].as<JsonArray>();
+      if (!lps.isNull()) {
+        out.isEvcc = true;
+        out.loadpoints = (int)lps.size();
+        if (cfg.loadpoint >= 1 && cfg.loadpoint <= out.loadpoints)
+          out.title = (const char *)(lps[cfg.loadpoint - 1]["title"] | "");
+      }
+    }
+  }
+  http.end();
+  if (!out.isEvcc) return;
+
+  if (!cfg.evccToken.empty()) {
+    // evcc answers true/false: whether the request is authorized.
+    HTTPClient auth;
+    auth.setTimeout(3000);
+    out.auth = EvccAuthCheck::UNKNOWN;
+    if (auth.begin(base + "/api/auth/status")) {
+      auth.addHeader("Authorization", String("Bearer ") + cfg.evccToken.c_str());
+      if (auth.GET() == 200) {
+        String body = auth.getString();
+        body.trim();
+        if (body == "true") out.auth = EvccAuthCheck::OK;
+        else if (body == "false") out.auth = EvccAuthCheck::WRONG;
+      }
+      auth.end();
+    }
+  } else if (!cfg.evccPass.empty()) {
+    String cookie;
+    int code = loginRequest(cfg, cookie);
+    out.auth = cookie.length() > 0 ? EvccAuthCheck::OK
+               : code == 401       ? EvccAuthCheck::WRONG
+                                   : EvccAuthCheck::UNKNOWN;
+  }
 }

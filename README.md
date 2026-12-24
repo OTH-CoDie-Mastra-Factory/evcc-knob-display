@@ -99,15 +99,23 @@ one side of its socket reaches a second, helper chip. The same applies to the Pl
 
 ## Setup
 
-After installing, the device opens its own WiFi network `evcc-knob-XXXX`. Join it with your phone and
-the setup page opens (otherwise browse to `http://192.168.4.1`). Enter:
+After installing, the display shows the two setup steps:
 
-- your WiFi network and password,
-- the evcc URL, e.g. `http://192.168.1.10:7070`,
+1. Join the WiFi network `evcc-knob-XXXX` (the name is on the display) with your phone or computer.
+2. The setup page usually opens by itself; otherwise open `http://192.168.4.1` in the browser.
+
+The pages are in German. Enter:
+
+- your WiFi network and password (the device only supports 2.4 GHz WiFi),
+- the evcc address, e.g. `http://192.168.1.10:7070`,
 - the loadpoint number (you can switch later on the knob),
 - the evcc password or API token, if your evcc has one.
 
-The device then joins your WiFi and shows the energy flow. If the WiFi password was wrong, the setup
+The eye button shows a password as you type it. **Verbindung testen** checks everything before
+saving: the device joins your WiFi, then asks evcc, and says what's wrong (WiFi password, evcc
+address, loadpoint number, evcc password). Your phone may drop off the setup network for a moment
+during the test; the page continues once it's back. **Speichern** saves, and the device then joins
+your WiFi and shows the energy flow. If the WiFi password was wrong, the setup
 network opens again with your entries kept.
 
 Setup opens again by itself if the device can't reach its WiFi for 3 minutes. On the 2.1" board,
