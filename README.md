@@ -68,9 +68,19 @@ Settings stored on the device are kept. More options (your own defaults in `incl
 
 ### Without a build setup (release files)
 
-Download the three files for your board from the [latest release](../../releases/latest) and flash
-them with [esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`). For the
-1.8" board:
+1. Install [esptool](https://docs.espressif.com/projects/esptool/): `brew install esptool` on macOS,
+   `pipx install esptool` or `pip install esptool` on Windows and Linux.
+2. Download these three files for your board from the [latest release](../../releases/latest)
+   (not the `manifest-*.json` files, those are for the automatic updates):
+
+   | Board | Files |
+   |---|---|
+   | 1.8" | `bootloader-esp32s3-knob-1p8.bin`, `partitions-esp32s3-knob-1p8.bin`, `firmware-esp32s3-knob-1p8.bin` |
+   | 2.1" | `bootloader-elecrow-knob-2p1.bin`, `partitions-elecrow-knob-2p1.bin`, `firmware-elecrow-knob-2p1.bin` |
+
+3. Connect the display by USB, open a terminal and go to the folder the files were downloaded
+   to: `cd ~/Downloads` on macOS and Linux, `cd ~\Downloads` in Windows PowerShell.
+4. Flash them. For the 1.8" board:
 
 ```sh
 esptool --chip esp32s3 write-flash --erase-all \
@@ -79,7 +89,8 @@ esptool --chip esp32s3 write-flash --erase-all \
   0x10000 firmware-esp32s3-knob-1p8.bin
 ```
 
-For the 2.1" board, use the `elecrow-knob-2p1` files instead. (esptool 4.x spells it `write_flash`.)
+For the 2.1" board, use the `elecrow-knob-2p1` files instead. On Windows, put the command on one line
+without the `\\`. (esptool 4.x spells it `write_flash`.)
 `--erase-all` also clears the settings stored on the device.
 
 If esptool reports "This chip is ESP32, not ESP32-S3" on the 1.8" board, turn the USB-C plug over:
