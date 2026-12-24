@@ -34,6 +34,32 @@ struct SetupFormInput {
 bool validateSetupForm(const Config &existing, const SetupFormInput &in, Config &out,
                         std::string &error);
 
+// What evccProbe (evcc_client.h) found at the entered evcc URL.
+enum class EvccAuthCheck {
+  NOT_USED,  // neither password nor token entered
+  OK,
+  WRONG,
+  UNKNOWN,   // evcc gave no clear answer (older evcc without the endpoint)
+};
+struct EvccProbe {
+  int httpCode = 0;     // of GET /api/state; < 0: no connection
+  bool isEvcc = false;  // the answer had a loadpoints list
+  int loadpoints = 0;
+  std::string title;    // of the entered loadpoint, if it exists
+  EvccAuthCheck auth = EvccAuthCheck::NOT_USED;
+};
+
+// Result of the setup page's "Verbindung testen".
+struct SetupTestResult {
+  bool wifiConnected = false;
+  int wifiReason = 0;  // last WiFi disconnect reason (esp_wifi wifi_err_reason_t), 0 = none
+  EvccProbe evcc;      // only filled when wifiConnected
+};
+
+// One German sentence for the setup page: what works, or the first thing that does not.
+// Sets ok to true only when WiFi, evcc, the loadpoint and (if entered) the login all check out.
+std::string setupTestMessage(const Config &cfg, const SetupTestResult &r, bool &ok);
+
 // True when the device should enter setup mode: nothing is stored yet, or WiFi has failed
 // to connect for longer than timeoutMs (default: 3 minutes).
 bool shouldEnterSetupMode(bool hasStoredSettings, bool wifiConnected,

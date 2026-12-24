@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "evcc_state.h"
+#include "setup_mode.h"
 
 void evccClientBegin(const Config &cfg);
 
@@ -26,3 +27,8 @@ void evccClientSetLimit(int value, bool socKnown);
 
 // Switches the polled/controlled loadpoint (1-based) without a restart.
 void evccClientSetLoadpoint(int loadpoint);
+
+// For the setup page's connection test: checks evcc at cfg.evccUrl (reachable, is evcc, has
+// cfg.loadpoint, password or token accepted) without touching the running client. Blocking
+// (a few seconds at most); call from its own task. WiFi must already be connected.
+void evccProbe(const Config &cfg, EvccProbe &out);
