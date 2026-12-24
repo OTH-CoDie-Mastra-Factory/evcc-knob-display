@@ -271,6 +271,9 @@ writes it to evcc. Left alone for 3 s, the editor closes without writing. It sta
 **Display timeout:** the screen turns off after 10 minutes without knob or touch input; knob or touch
 input wakes it. While off, the panel shows all black (backlight off too), so no still image stays on it;
 on wake the picture is redrawn before the backlight comes on, and the waking touch does nothing else.
+The backlight fades (issue #39): out over 1 s on sleep, with the picture visible until it is dark and
+the panel then all black; in over 250 ms on wake. The fade is even to the eye (gamma 2.2, 12-bit PWM).
+Input during the fade-out wakes it and fades back up from the current level.
 
 ## Acceptance criteria
 

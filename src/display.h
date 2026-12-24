@@ -15,4 +15,6 @@ void displayRenderSetupMode(const std::string &apSsid);
 // Shown briefly after a WiFi connect attempt in setup mode failed, before reopening the
 // captive portal.
 void displayRenderWifiFailed();
-void backlightSet(uint8_t percent);
+// Backlight brightness in permille (0..1000), on a perceptual curve (backlight_fade.h).
+void backlightSetPermille(uint16_t permille);
+inline void backlightSet(uint8_t percent) { backlightSetPermille((uint16_t)percent * 10); }
