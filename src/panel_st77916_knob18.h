@@ -6,7 +6,8 @@
 // Why not Arduino_GFX's st77916_180_init_operations: the panel runs straight off 3V3 and makes
 // AVDD/VGH/VGL/VCOM with its own charge pumps; the generic tables set those (B2h, B5h, B6h) for
 // other boards, and the picture fades to black. The table is a page state machine (F0h..F3h):
-// do not reorder or drop entries. MADCTL 0xC0 corrects the upside-down panel mount; inversion
+// do not reorder or drop entries. MADCTL 0x00 keeps the picture upright with the USB-C port at
+// the bottom (the factory firmware uses 0xC0, for the port at the top); inversion
 // stays on (the driver is created with ips = true, which sends INVON once more afterwards).
 #pragma once
 
@@ -16,9 +17,10 @@ static const uint8_t st77916_knob18_init_operations[] = {
     // teetotum: reset needs 200 ms to settle; Arduino_GFX waits 120 ms after reset.
     DELAY, 80,
     BEGIN_WRITE,
-    // Prepended, as `esp_lcd_panel_init` does: memory access control. This corrects the
-    // mounting of the panel and nothing else -- see the 0xC0 below.
-    WRITE_C8_D8, 0x36, 0xC0,
+    // Prepended, as `esp_lcd_panel_init` does: memory access control, i.e. the picture's
+    // orientation and nothing else. 0x00: upright with the USB-C port at the bottom. The driver
+    // writes the same value again from its rotation (0) after this table.
+    WRITE_C8_D8, 0x36, 0x00,
     // Prepended likewise: 16 bits per pixel, RGB565.
     WRITE_C8_D8, 0x3A, 0x55,
     // Test page open. The factory writes 0x28 here where Espressif writes 0x08, and it
