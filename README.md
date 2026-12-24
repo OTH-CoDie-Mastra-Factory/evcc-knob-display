@@ -90,7 +90,7 @@ esptool --chip esp32s3 write-flash --erase-all \
 ```
 
 For the 2.1" board, use the `elecrow-knob-2p1` files instead. On Windows, put the command on one line
-without the `\\`. (esptool 4.x spells it `write_flash`.)
+without the `\`. (esptool 4.x spells it `write_flash`.)
 `--erase-all` also clears the settings stored on the device.
 
 If esptool reports "This chip is ESP32, not ESP32-S3" on the 1.8" board, turn the USB-C plug over:
