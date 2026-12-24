@@ -7,6 +7,7 @@
 #include <Arduino_GFX_Library.h>
 #include <lvgl.h>
 
+#include "backlight_fade.h"
 #include "display.h"
 #include "panel_st77916_knob18.h"
 #include "touch_cst8xx.h"
@@ -62,6 +63,8 @@ void lvglTouchReadCb(lv_indev_t *, lv_indev_data_t *data) {
 
 void displayBegin(const Config &) {
   pinMode(PIN_BACKLIGHT, OUTPUT);
+  // 12-bit PWM: smooth fades without visible steps near black.
+  analogWriteResolution(PIN_BACKLIGHT, 12);
   analogWrite(PIN_BACKLIGHT, 0);
 
   bus = new Arduino_ESP32QSPI(PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2,
@@ -98,6 +101,4 @@ void displayBegin(const Config &) {
   backlightSet(100);
 }
 
-void backlightSet(uint8_t percent) {
-  analogWrite(PIN_BACKLIGHT, (uint32_t)percent * 255 / 100);
-}
+void backlightSetPermille(uint16_t permille) { analogWrite(PIN_BACKLIGHT, backlightDuty(permille)); }

@@ -24,6 +24,7 @@
 #include "mode_fsm.h"
 #include "settings_codec.h"
 #include "settings_store.h"
+#include "backlight_fade.h"
 #include "setup_mode.h"
 #include "ui_screens.h"
 #include "version.h"
@@ -167,12 +168,42 @@ void handleSetupModeLoop(uint32_t now) {
   }
 }
 
+BacklightFade backlightFade;
+bool backlightFading = false;
+bool fadingToSleep = false;
+
+void fadeBacklight(uint16_t toPermille, uint32_t forMs, uint32_t now) {
+  backlightFade.start(backlightFade.level(now), toPermille, forMs, now);
+  backlightFading = true;
+}
+
+// Writes the fade's level while one runs; at the end of a fade-out the screen turns black.
+void backlightTick(uint32_t now) {
+  if (!backlightFading) return;
+  backlightSetPermille(backlightFade.level(now));
+  if (!backlightFade.done(now)) return;
+  backlightFading = false;
+  if (fadingToSleep) {
+    fadingToSleep = false;
+    uiScreensCoverBlack();
+  }
+}
+
 void wakeDisplay(uint32_t now, const char *why) {
   if (displayAsleep) Serial.printf("display: wake (%s) at %lu ms\n", why, (unsigned long)now);
   displayAsleep = false;
+  fadingToSleep = false;
   uiScreensSetAsleep(false);
-  backlightSet(cfg.brightness);
+  fadeBacklight((uint16_t)cfg.brightness * 10, BACKLIGHT_FADE_IN_MS, now);
   wakeAt = now;
+}
+
+void sleepDisplay(uint32_t now, const char *why) {
+  Serial.printf("display: sleep (%s) at %lu ms\n", why, (unsigned long)now);
+  displayAsleep = true;
+  fadingToSleep = true;
+  uiScreensSetAsleep(true);
+  fadeBacklight(0, BACKLIGHT_FADE_OUT_MS, now);
 }
 
 }  // namespace
@@ -311,12 +342,7 @@ void loop() {
   if (webServerTakeWake()) {
     wakeDisplay(now, "/wake");
   }
-  if (webServerTakeSleep() && !displayAsleep) {
-    Serial.printf("display: sleep (/sleep) at %lu ms\n", (unsigned long)now);
-    displayAsleep = true;
-    uiScreensSetAsleep(true);
-    backlightSet(0);
-  }
+  if (webServerTakeSleep() && !displayAsleep) sleepDisplay(now, "/sleep");
 
   int steps = knobTakeSteps();
   bool pressed = knobTakePress();
@@ -354,15 +380,13 @@ void loop() {
   }
 
   uiScreensTick();
+  backlightTick(now);
 
   lv_timer_handler();
 
   bool wakeHeld = wakeHoldActive(wakeAt, now, wakeHoldMs(cfg.wakeMinutes));
   if (!displayAsleep && !wakeHeld && displayShouldSleep(lastActivity, now, cfg.timeoutS)) {
-    Serial.printf("display: sleep (timeout) at %lu ms\n", (unsigned long)now);
-    displayAsleep = true;
-    uiScreensSetAsleep(true);
-    backlightSet(0);
+    sleepDisplay(now, "timeout");
   }
 
   int loadpoint;

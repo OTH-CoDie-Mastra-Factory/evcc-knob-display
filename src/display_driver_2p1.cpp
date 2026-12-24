@@ -10,6 +10,7 @@
 #include <lvgl.h>
 
 #include "board_io.h"
+#include "backlight_fade.h"
 #include "display.h"
 #include "touch_cst8xx.h"
 
@@ -87,6 +88,8 @@ void displayBegin(const Config &) {
   boardIoTouchReset();
 
   pinMode(PIN_BACKLIGHT, OUTPUT);
+  // 12-bit PWM: smooth fades without visible steps near black.
+  analogWriteResolution(PIN_BACKLIGHT, 12);
   analogWrite(PIN_BACKLIGHT, 0);
 
   // 3-wire SPI control bus (register writes) is separate from the RGB data bus below.
@@ -144,6 +147,4 @@ void displayBegin(const Config &) {
   backlightSet(100);
 }
 
-void backlightSet(uint8_t percent) {
-  analogWrite(PIN_BACKLIGHT, (uint32_t)percent * 255 / 100);
-}
+void backlightSetPermille(uint16_t permille) { analogWrite(PIN_BACKLIGHT, backlightDuty(permille)); }

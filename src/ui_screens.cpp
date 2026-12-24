@@ -1203,16 +1203,20 @@ void uiScreensSetAsleep(bool asleep) {
     lv_obj_remove_style_all(gBlank);
     lv_obj_set_size(gBlank, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(gBlank, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(gBlank, LV_OPA_COVER, 0);
     lv_obj_add_flag(gBlank, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
   }
   if (asleep) {
+    lv_obj_set_style_bg_opa(gBlank, LV_OPA_TRANSP, 0);  // picture stays visible while it fades
     lv_obj_remove_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
     lv_refr_now(nullptr);  // draw the picture before the backlight comes on
   }
+}
+
+void uiScreensCoverBlack() {
+  if (gBlank && gAsleep) lv_obj_set_style_bg_opa(gBlank, LV_OPA_COVER, 0);
 }
 
 void uiScreensSetState(const EvccState &state, const Config &cfg) {

@@ -30,9 +30,13 @@ void uiScreensHandlePress(bool pressed, uint32_t pressDurationMs);
 // Drives the 3s-idle auto-confirm on the Mode picker and SoC limit editor.
 void uiScreensTick();
 
-// The display went dark (true) or lit again (false): pauses animations and shows an all-black
-// screen while dark; on wake redraws at once, before the caller turns the backlight on.
+// The display starts going dark (true) or lights again (false). Going dark pauses animations and
+// puts a transparent cover on top that takes the waking touch while the backlight fades out;
+// uiScreensCoverBlack() then makes it all black. Waking redraws at once, before the caller turns
+// the backlight up.
 void uiScreensSetAsleep(bool asleep);
+// The backlight fade-out finished: the cover turns opaque black, so no still image stays on the panel.
+void uiScreensCoverBlack();
 
 // A short line of text at the bottom of every screen (firmware version, update progress); "" hides
 // it. forMs > 0 hides it again after that long.
