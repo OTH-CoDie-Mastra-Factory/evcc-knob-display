@@ -33,6 +33,11 @@ bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold) {
   return s.charging || (cfg.showHomeBatt && !std::isnan(s.battW) && std::fabs(s.battW) > threshold);
 }
 
+bool sweepWanted(const EvccState &s) {
+  if (!s.connected || !s.charging) return false;
+  return std::isnan(s.chargeW) || std::fabs(s.chargeW) >= 50.0f;
+}
+
 Screen homeScreenFor(bool pressed, uint32_t pressDurationMs) {
   if (!pressed) return SCREEN_MODE;
   return pressDurationMs >= 1000 ? SCREEN_LOADPOINT : SCREEN_LIMIT;

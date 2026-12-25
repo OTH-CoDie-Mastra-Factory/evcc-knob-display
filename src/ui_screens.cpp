@@ -654,7 +654,7 @@ void refreshHome() {
 
   bool socShown = s.socKnown && s.connected && !std::isnan(s.carSoc);
   setGauge(homeGauge, socShown ? s.carSoc / 100.0f : 0.0f);
-  setSweep(s.connected && s.charging,
+  setSweep(sweepWanted(s),
            socShown ? gaugeDeg(s.carSoc / 100.0f) - gaugeDeg(0.0f) : 270.0f);
   if (socShown && s.limitPct >= 0) {
     lv_obj_remove_flag(homeLimitDot, LV_OBJ_FLAG_HIDDEN);
