@@ -1218,6 +1218,16 @@ void uiScreensBegin(const Config &cfg) {
   enterEnergy();
 }
 
+// Whether the shown loadpoint has a car plugged in, from the last valid state (issue #43). A new
+// loadpoint only sets it, so switching loadpoints never counts as plugging in or out.
+bool gCarConnected = false;
+int gCarLoadpoint = 0;
+
+void enterPage(Screen page) {
+  if (page == SCREEN_HOME) enterHome();
+  else if (page == SCREEN_ENERGY) enterEnergy();
+}
+
 // While the display is off, an all-black layer covers everything, so no still image sits on the
 // panel (and nothing behind it needs drawing). It also takes the touch that wakes the display.
 lv_obj_t *gBlank = nullptr;
@@ -1239,6 +1249,11 @@ void uiScreensSetAsleep(bool asleep) {
     lv_obj_remove_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(gBlank, LV_OBJ_FLAG_HIDDEN);
+    // Wake on the page for the car state (issue #43), if one of the pages was showing.
+    if (gCarLoadpoint && (gScreen == SCREEN_HOME || gScreen == SCREEN_ENERGY || gScreen == SCREEN_PLAN)) {
+      Screen page = pageForCar(gCarConnected);
+      if (page != gScreen) enterPage(page);
+    }
     lv_refr_now(nullptr);  // draw the picture before the backlight comes on
   }
 }
@@ -1252,8 +1267,23 @@ void uiScreensSetState(const EvccState &state, const Config &cfg) {
   gConfig = cfg;
   if (gScreen == SCREEN_LOADPOINT && gLpSwitchTo && state.valid && state.loadpoint == gLpSwitchTo) {
     gLpSwitchTo = 0;
+    gCarLoadpoint = state.loadpoint;
+    gCarConnected = state.connected;
     enterHome();
     return;
+  }
+  if (state.valid) {
+    bool was = gCarLoadpoint == state.loadpoint ? gCarConnected : state.connected;
+    // Right after boot nothing is known yet: a car already plugged in counts as connecting, so
+    // the first data turns the start page (Energy flow) into Home.
+    if (gCarLoadpoint == 0) was = false;
+    gCarLoadpoint = state.loadpoint;
+    gCarConnected = state.connected;
+    Screen next = pageAfterCarChange(gScreen, was, state.connected);
+    if (next != gScreen && !gAsleep) {
+      enterPage(next);
+      return;
+    }
   }
   switch (gScreen) {
     case SCREEN_HOME:

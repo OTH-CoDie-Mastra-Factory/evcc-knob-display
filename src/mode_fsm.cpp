@@ -45,6 +45,14 @@ Screen pageAfterSwipe(Screen current, int dir) {
   return current;
 }
 
+Screen pageForCar(bool connected) { return connected ? SCREEN_HOME : SCREEN_ENERGY; }
+
+Screen pageAfterCarChange(Screen current, bool wasConnected, bool connected) {
+  if (connected && !wasConnected && current == SCREEN_ENERGY) return SCREEN_HOME;
+  if (!connected && wasConnected && current == SCREEN_HOME) return SCREEN_ENERGY;
+  return current;
+}
+
 int nextLimitValue(int from, int dir, bool socKnown) {
   int maxValue = socKnown ? 100 : 60;
   int next = from + dir * 5;

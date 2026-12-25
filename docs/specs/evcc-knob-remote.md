@@ -98,8 +98,14 @@ reports SoC (some vehicles only report energy added, in kWh).
 | SoC limit editor | 3 s idle | Close without writing, return to Home |
 | Energy flow / Plan | Press / tap | Go to Home |
 
-Energy flow is the first screen shown after boot/reconnect (not Home), so the person sees live power flow
-immediately; Home is one swipe or press away.
+Energy flow is the first screen shown after boot, so the person sees live power flow immediately. The page
+then follows the car (issue #43): with a car plugged in the default page is Home, without one Energy flow.
+- When the car connects, Energy flow switches to Home by itself; when it disconnects, Home switches to
+  Energy flow. Only from that page: on Plan, in a picker or the limit editor nothing changes.
+- A car already plugged in when the first data arrives after boot counts as connecting (Home).
+- Switching loadpoints never counts as plugging in or out.
+- On wake from sleep the display shows the page for the car state (Home or Energy flow), if one of the
+  three pages was showing.
 
 ## Screens
 
