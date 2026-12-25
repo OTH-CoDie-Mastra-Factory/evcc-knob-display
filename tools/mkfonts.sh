@@ -19,7 +19,7 @@ export T TEXT NUM
   for s in 16 22; do echo "font_med_$s Medium $s text"; done
   for s in 20 22 26 30; do echo "font_semibold_$s SemiBold $s text"; done
   for s in 45 60; do echo "font_bold_$s Bold $s text"; done
-  for s in 54 72 78 90 96 104 120; do echo "font_num_$s Bold $s num"; done
+  for s in 54 72 78 90 96 104 120 138; do echo "font_num_$s Bold $s num"; done
 } | xargs -n 4 -P 6 sh -c '
   if [ "$4" = text ]; then set -- "$1" "$2" "$3" --range "$TEXT"; else set -- "$1" "$2" "$3" --symbols "$NUM"; fi
   npx -y lv_font_conv@1.5.3 --no-compress --bpp 4 --size "$3" --font "$T/$2.ttf" "$4" "$5" \
