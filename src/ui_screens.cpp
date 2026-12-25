@@ -733,7 +733,7 @@ lv_obj_t *buildHome() {
   homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));
 
   homeTitleLbl = label(s, F().small, C_GREY);
-  placeCentered(homeTitleLbl, 66);
+  placeCentered(homeTitleLbl, 58);  // 8 px above the design, room for the larger value (#49)
   homeValueLbl = label(s, F().num60, C_WHITE);
   homeUnitLbl = label(s, F().unit, C_GREY);
   homeLine1Lbl = label(s, F().med, C_WHITE);
@@ -756,7 +756,7 @@ lv_obj_t *buildHome() {
   lv_obj_set_style_bg_color(homeModeChip, lv_color_hex(C_PILL), 0);
   lv_obj_set_style_bg_opa(homeModeChip, LV_OPA_COVER, 0);
   lv_obj_set_ext_click_area(homeModeChip, P(8));
-  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, P(82 - 9));
+  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, P(74 - 9));
   lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(homeModeChip, homeModeChipCb, LV_EVENT_CLICKED, nullptr);
   homeModeLbl = label(homeModeChip, F().med, C_GREEN);
