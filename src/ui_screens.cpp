@@ -548,24 +548,33 @@ lv_obj_t *homeGauge, *homeLimitDot;
 
 // Charging: a light band sweeps along the green fill, the ring version of evcc's animated
 // stripes on its charging SoC bar. Only the band's own arcs redraw per frame, not the ring.
-// The band fades in and out at its edges: it is SWEEP_SLICES thin arcs whose white rises and
-// falls along a sine, brightest (SWEEP_PEAK_OPA) in the middle.
-constexpr float SWEEP_BAND_DEG = 24;
-constexpr int SWEEP_SLICES = 8;
-constexpr lv_opa_t SWEEP_PEAK_OPA = LV_OPA_60;
-constexpr uint32_t SWEEP_MS = 2000, SWEEP_PAUSE_MS = 600;
+// The band is a comet: SWEEP_SLICES thin arcs whose white rises from a faint tail to a fully
+// white head (SWEEP_PEAK_OPA). It stays within the ring line.
+constexpr float SWEEP_BAND_DEG = 45;
+constexpr int SWEEP_SLICES = 12;
+constexpr lv_opa_t SWEEP_PEAK_OPA = LV_OPA_COVER;
+// How fast the white falls off towards the tail: 1 is linear, higher is a fainter tail.
+constexpr float SWEEP_TAIL_CURVE = 0.8f;
+constexpr uint32_t SWEEP_MS = 2000, SWEEP_PAUSE_MS = 200;
 lv_obj_t *homeSweepArc = nullptr;  // the first slice; it also carries the animation
 lv_obj_t *homeSweepSlices[SWEEP_SLICES] = {};
+// Round ends of the band, like the ring's own: a dot of the ring's width at each visible end, in
+// that end slice's white. Dots and not rounded slices, because the band is clipped at the start
+// and end of the green fill, where the end slice changes from frame to frame.
+lv_obj_t *homeSweepCap[2] = {};
+lv_opa_t gSliceOpa[SWEEP_SLICES] = {};
 float gSweepSpan = 0;  // degrees of the gauge (0..270) the band runs over
 bool gSweepWanted = false, gAsleep = false;
 
 void hideSweep() {
   for (lv_obj_t *slice : homeSweepSlices) lv_obj_add_flag(slice, LV_OBJ_FLAG_HIDDEN);
+  for (lv_obj_t *cap : homeSweepCap) lv_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
 }
 
 void sweepCb(void *, int32_t v) {
   float head = v / 1000.0f * (gSweepSpan + SWEEP_BAND_DEG);
   float tail = head - SWEEP_BAND_DEG, slice = SWEEP_BAND_DEG / SWEEP_SLICES;
+  int first = -1, last = -1, firstDeg = 0, lastDeg = 0;
   for (int i = 0; i < SWEEP_SLICES; i++) {
     float from = std::max(tail + i * slice, 0.0f), to = std::min(tail + (i + 1) * slice, gSweepSpan);
     int a = (int)lroundf(from), b = (int)lroundf(to);
@@ -575,6 +584,18 @@ void sweepCb(void *, int32_t v) {
     }
     lv_obj_remove_flag(homeSweepSlices[i], LV_OBJ_FLAG_HIDDEN);
     lv_arc_set_bg_angles(homeSweepSlices[i], a, b);
+    if (first < 0) first = i, firstDeg = a;
+    last = i, lastDeg = b;
+  }
+  const int ends[2] = {first, last}, degs[2] = {firstDeg, lastDeg};
+  for (int k = 0; k < 2; k++) {
+    if (ends[k] < 0) {
+      lv_obj_add_flag(homeSweepCap[k], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_set_style_bg_opa(homeSweepCap[k], gSliceOpa[ends[k]], 0);
+    moveDot(homeSweepCap[k], 135.0f + degs[k]);
+    lv_obj_remove_flag(homeSweepCap[k], LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -689,17 +710,24 @@ lv_obj_t *buildHome() {
   lv_obj_t *s = pageScreen(0);
 
   homeGauge = gaugeArc(gPageRing[0], C_GREEN);
+  // Slice i = 0 is the tail, the last one the head.
   for (int i = 0; i < SWEEP_SLICES; i++) {
     lv_obj_t *slice = arcObj(gPageRing[0]);
     lv_arc_set_rotation(slice, 135);
-    // Square ends, so neighbouring slices meet without overlapping caps.
+    // Square ends, so neighbouring slices meet without overlapping; the band's ends get round
+    // caps (homeSweepCap).
     lv_obj_set_style_arc_rounded(slice, false, LV_PART_MAIN);
     lv_obj_set_style_arc_color(slice, lv_color_hex(C_WHITE), LV_PART_MAIN);
-    float shape = sinf(3.14159265f * (i + 0.5f) / SWEEP_SLICES);
-    lv_obj_set_style_arc_opa(slice, (lv_opa_t)lroundf(SWEEP_PEAK_OPA * shape), LV_PART_MAIN);
+    float shape = powf((i + 1.0f) / SWEEP_SLICES, SWEEP_TAIL_CURVE);  // faint tail, full head
+    gSliceOpa[i] = (lv_opa_t)lroundf(SWEEP_PEAK_OPA * shape);
+    lv_obj_set_style_arc_opa(slice, gSliceOpa[i], LV_PART_MAIN);
     lv_obj_set_style_arc_opa(slice, LV_OPA_TRANSP, LV_PART_INDICATOR);
     lv_obj_add_flag(slice, LV_OBJ_FLAG_HIDDEN);
     homeSweepSlices[i] = slice;
+  }
+  for (lv_obj_t *&cap : homeSweepCap) {
+    cap = ringDot(gPageRing[0], ringWidth(), C_WHITE, C_WHITE, 0);
+    lv_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
   }
   homeSweepArc = homeSweepSlices[0];
   homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));

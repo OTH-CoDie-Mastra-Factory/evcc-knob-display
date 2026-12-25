@@ -178,9 +178,10 @@ what SoC, towards what limit, in what mode.
 - A 270° gauge around all of the above: bright green up to the live SoC, dark grey track for the rest; a
   small white hollow dot marks the limit on the gauge. Empty on error (no fill at all, since the SoC
   shown then isn't trustworthy).
-- While charging, a light band (24°, white over the green, fading in and out along its length: 8
-  slices on a sine, 60 % in the middle) sweeps along the fill from its start to
-  the SoC, ease-in-out, 2 s per pass and a 0.6 s pause, as evcc's animated stripes on a charging SoC
+- While charging, a comet (issue #41: 45°, white over the green, 12 slices rising from a faint tail
+  to a fully white head, curve exponent 0.8; round ends like the ring's, also while clipped at the
+  fill's start and end; it stays within the ring line) sweeps along the fill from its start to
+  the SoC, ease-in-out, 2 s per pass and a 0.2 s pause, as evcc's animated stripes on a charging SoC
   bar. With an unknown SoC it runs along the whole track; below 5 % SoC over the first 5 %. It stops
   when charging stops, on error, and while the display is off.
 
