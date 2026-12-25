@@ -20,7 +20,7 @@ on-screen text is German, using evcc's terms.
 ## Features
 
 - **Home:** state of charge (or charged energy) as a ring with the limit marker, charge power, vehicle
-  and charge mode. While charging, a light band sweeps along the ring.
+  and charge mode. While charging, a light comet sweeps along the ring.
 - **Energy flow:** sun, grid, home, car and battery, with evcc's icons and the same In bar evcc shows
   as a ring.
 - **Plan:** departure, target and the planned charge window on a 24-hour price clock (from evcc's
