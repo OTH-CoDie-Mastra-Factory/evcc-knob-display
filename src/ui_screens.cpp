@@ -734,7 +734,7 @@ lv_obj_t *buildHome() {
 
   homeTitleLbl = label(s, F().small, C_GREY);
   placeCentered(homeTitleLbl, 66);
-  homeValueLbl = label(s, F().num52, C_WHITE);
+  homeValueLbl = label(s, F().num60, C_WHITE);
   homeUnitLbl = label(s, F().unit, C_GREY);
   homeLine1Lbl = label(s, F().med, C_WHITE);
   placeCentered(homeLine1Lbl, 164);
@@ -1003,9 +1003,9 @@ lv_obj_t *buildEnergy() {
   energyHotspot = fullHotspot(s);
   lv_obj_add_event_cb(energyHotspot, energyTapCb, LV_EVENT_CLICKED, nullptr);
 
-  energyPvLbl = label(s, F().num36, C_GREEN);
+  energyPvLbl = label(s, F().num48, C_GREEN);
   energyPvUnitLbl = label(s, F().med, C_GREY);
-  lv_label_set_text(energyPvUnitLbl, "kW Sonne");
+  lv_label_set_text(energyPvUnitLbl, "kW");  // the green sun icon says it is solar
 
   const char *names[4] = {"Netz", "Zuhause", "Auto", "Batterie"};
   for (int i = 0; i < 4; i++) {
