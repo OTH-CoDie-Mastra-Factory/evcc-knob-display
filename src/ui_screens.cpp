@@ -110,14 +110,32 @@ int textWidth(lv_obj_t *l) {
 
 // Two labels in different fonts on one baseline, centred as a whole ("7.4" + "kW").
 // Call again after changing either text. Returns the left edge.
-int placeRun(lv_obj_t *a, lv_obj_t *b, float designY) {
+// With `widest` (the widest value this line shows, e.g. "00.0" for kW), the place between value and
+// unit stays fixed and the value grows to the left, so a change from "9.8" to "10.2" moves nothing
+// else (issue #49); the line is centred for the widest value. Returns where the widest value would
+// start (for an icon left of it).
+int placeRun(lv_obj_t *a, lv_obj_t *b, float designY, const char *widest = nullptr) {
   int gap = P(4);
   int wa = textWidth(a), wb = textWidth(b);
-  int total = wa + (wb > 0 ? gap + wb : 0);
+  int slot = wa;
+  if (widest && wb > 0) {
+    lv_point_t p;
+    lv_text_get_size(&p, widest, fontOf(a), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    slot = std::max(slot, (int)p.x);
+  }
+  int total = slot + (wb > 0 ? gap + wb : 0);
   int x = SZ() / 2 - total / 2;
-  lv_obj_set_pos(a, x, topForBaseline(a, designY));
-  lv_obj_set_pos(b, x + wa + gap, topForBaseline(b, designY));
+  lv_obj_set_pos(a, x + slot - wa, topForBaseline(a, designY));
+  lv_obj_set_pos(b, x + slot + gap, topForBaseline(b, designY));
   return x;
+}
+
+// The widest value for a unit, for placeRun: kW up to "99.9", percent up to "100", kWh up to "60".
+const char *widestFor(const char *unit) {
+  if (!strcmp(unit, "kW")) return "00.0";
+  if (!strcmp(unit, "%")) return "100";
+  if (!strcmp(unit, "kWh")) return "00";
+  return nullptr;
 }
 
 lv_obj_t *dotObj(lv_obj_t *parent, int diameter, uint32_t color) {
@@ -699,7 +717,7 @@ void refreshHome() {
       lv_label_set_text(homeLine2Lbl, "");
   }
   lv_obj_set_style_text_color(homeValueLbl, lv_color_hex(dimValue ? C_DIM : C_WHITE), 0);
-  placeRun(homeValueLbl, homeUnitLbl, 141);
+  placeRun(homeValueLbl, homeUnitLbl, 141);  // centred: reads better than a fixed unit here
 }
 
 void homeRingTapCb(lv_event_t *) { enterLimit(); }
@@ -733,8 +751,8 @@ lv_obj_t *buildHome() {
   homeLimitDot = ringDot(gPageRing[0], P(10), C_BG, C_WHITE, P(2));
 
   homeTitleLbl = label(s, F().small, C_GREY);
-  placeCentered(homeTitleLbl, 66);
-  homeValueLbl = label(s, F().num52, C_WHITE);
+  placeCentered(homeTitleLbl, 58);  // 8 px above the design, room for the larger value (#49)
+  homeValueLbl = label(s, F().home, C_WHITE);
   homeUnitLbl = label(s, F().unit, C_GREY);
   homeLine1Lbl = label(s, F().med, C_WHITE);
   placeCentered(homeLine1Lbl, 164);
@@ -756,7 +774,7 @@ lv_obj_t *buildHome() {
   lv_obj_set_style_bg_color(homeModeChip, lv_color_hex(C_PILL), 0);
   lv_obj_set_style_bg_opa(homeModeChip, LV_OPA_COVER, 0);
   lv_obj_set_ext_click_area(homeModeChip, P(8));
-  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, P(82 - 9));
+  lv_obj_align(homeModeChip, LV_ALIGN_TOP_MID, 0, P(74 - 9));
   lv_obj_add_flag(homeModeChip, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(homeModeChip, homeModeChipCb, LV_EVENT_CLICKED, nullptr);
   homeModeLbl = label(homeModeChip, F().med, C_GREEN);
@@ -861,7 +879,7 @@ void renderLimitPreview() {
   lv_label_set_text(limitCaptionLbl, s.socKnown ? "Ladelimit" : "Ladeziel");
   lv_label_set_text_fmt(limitValueLbl, "%d", gLimitPreview);
   lv_label_set_text(limitUnitLbl, s.socKnown ? "%" : "kWh");
-  placeRun(limitValueLbl, limitUnitLbl, 132);
+  placeRun(limitValueLbl, limitUnitLbl, 132, widestFor(lv_label_get_text(limitUnitLbl)));
   if (socShown)
     lv_label_set_text_fmt(limitNowLbl, "aktuell %d %%", (int)s.carSoc);
   else
@@ -948,8 +966,8 @@ void refreshEnergy() {
   char kw[16];
   fmtKw(kw, sizeof kw, s.pvW, false);
   lv_label_set_text(energyPvLbl, kw);
-  // Sun, value and unit centred as one line.
-  int x = placeRun(energyPvLbl, energyPvUnitLbl, 85);
+  // Sun, value and unit as one line, centred for the widest value; only the digits change.
+  int x = placeRun(energyPvLbl, energyPvUnitLbl, 85, widestFor("kW"));
   int shift = ((int)((const lv_image_dsc_t *)lv_image_get_src(energyPvIcon))->header.w + P(5)) / 2;
   lv_obj_set_x(energyPvLbl, lv_obj_get_style_x(energyPvLbl, LV_PART_MAIN) + shift);
   lv_obj_set_x(energyPvUnitLbl, lv_obj_get_style_x(energyPvUnitLbl, LV_PART_MAIN) + shift);
@@ -1003,9 +1021,9 @@ lv_obj_t *buildEnergy() {
   energyHotspot = fullHotspot(s);
   lv_obj_add_event_cb(energyHotspot, energyTapCb, LV_EVENT_CLICKED, nullptr);
 
-  energyPvLbl = label(s, F().num36, C_GREEN);
+  energyPvLbl = label(s, F().num48, C_GREEN);
   energyPvUnitLbl = label(s, F().med, C_GREY);
-  lv_label_set_text(energyPvUnitLbl, "kW Sonne");
+  lv_label_set_text(energyPvUnitLbl, "kW");  // the green sun icon says it is solar
 
   const char *names[4] = {"Netz", "Zuhause", "Auto", "Batterie"};
   for (int i = 0; i < 4; i++) {

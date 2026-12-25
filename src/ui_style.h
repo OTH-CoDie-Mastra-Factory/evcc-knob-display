@@ -22,6 +22,7 @@ constexpr uint32_t C_BATTERY = 0x0BA631;    // battery discharge
 struct Fonts {
   const lv_font_t *small, *med, *unit, *large;
   const lv_font_t *num36, *num48, *num52, *num60;
+  const lv_font_t *home;  // the big value on Home: 69 design px (issue #49), the design has 52
 };
 
 }  // namespace ui
@@ -41,6 +42,7 @@ LV_FONT_DECLARE(font_num_90)
 LV_FONT_DECLARE(font_num_96)
 LV_FONT_DECLARE(font_num_104)
 LV_FONT_DECLARE(font_num_120)
+LV_FONT_DECLARE(font_num_138)
 
 namespace ui {
 
@@ -48,10 +50,12 @@ namespace ui {
 inline const Fonts &fonts() {
 #if defined(BOARD_ESP32S3_1P8)
   static const Fonts f{&font_med_16, &font_semibold_20, &font_semibold_22, &font_bold_45,
-                       &font_num_54, &font_num_72,      &font_num_78,      &font_num_90};
+                       &font_num_54, &font_num_72,      &font_num_78,      &font_num_90,
+                       &font_num_104};
 #else
   static const Fonts f{&font_med_22, &font_semibold_26, &font_semibold_30, &font_bold_60,
-                       &font_num_72, &font_num_96,      &font_num_104,     &font_num_120};
+                       &font_num_72, &font_num_96,      &font_num_104,     &font_num_120,
+                       &font_num_138};
 #endif
   return f;
 }
