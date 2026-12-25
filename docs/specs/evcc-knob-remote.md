@@ -98,6 +98,10 @@ reports SoC (some vehicles only report energy added, in kWh).
 | SoC limit editor | 3 s idle | Close without writing, return to Home |
 | Energy flow / Plan | Press / tap | Go to Home |
 
+A mode or limit set on the device shows on Home at once and is held there until evcc reports it
+(issue #45): evcc's data can lag behind a write by a poll or more. The held value is dropped when evcc
+reports it, when the write fails, after 30 s at most, or when the loadpoint changes.
+
 Energy flow is the first screen shown after boot, so the person sees live power flow immediately. The page
 then follows the car (issue #43): with a car plugged in the default page is Home, without one Energy flow.
 - When the car connects, Energy flow switches to Home by itself; when it disconnects, Home switches to
