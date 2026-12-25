@@ -43,5 +43,13 @@ Screen homeScreenFor(bool pressed, uint32_t pressDurationMs);
 // page (swipe left), -1 = previous (swipe right). Other screens don't swipe: returned unchanged.
 Screen pageAfterSwipe(Screen current, int dir);
 
+// The page for the car state (issue #43): Home with a car plugged in, otherwise Energy flow.
+// Shown after waking from sleep.
+Screen pageForCar(bool connected);
+
+// The automatic switch when the car connects or disconnects: connecting turns Energy flow into
+// Home, disconnecting Home into Energy flow. Any other screen (Plan, pickers, limit editor) stays.
+Screen pageAfterCarChange(Screen current, bool wasConnected, bool connected);
+
 // Clamp+step for the SoC/limit editor: steps by 5, clamped to 0-100 (percent) or 0-60 (kWh).
 int nextLimitValue(int from, int dir, bool socKnown);

@@ -130,6 +130,28 @@ static void test_next_limit_value_clamps_kwh_range() {
   TEST_ASSERT_EQUAL(0, nextLimitValue(2, -1, false));
 }
 
+static void test_page_for_car() {
+  TEST_ASSERT_EQUAL(SCREEN_HOME, pageForCar(true));
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, pageForCar(false));
+}
+
+static void test_car_connects_switches_energy_to_home_only() {
+  TEST_ASSERT_EQUAL(SCREEN_HOME, pageAfterCarChange(SCREEN_ENERGY, false, true));
+  const Screen others[] = {SCREEN_HOME, SCREEN_PLAN, SCREEN_MODE, SCREEN_LIMIT, SCREEN_LOADPOINT};
+  for (Screen s : others) TEST_ASSERT_EQUAL(s, pageAfterCarChange(s, false, true));
+}
+
+static void test_car_disconnects_switches_home_to_energy_only() {
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, pageAfterCarChange(SCREEN_HOME, true, false));
+  const Screen others[] = {SCREEN_ENERGY, SCREEN_PLAN, SCREEN_MODE, SCREEN_LIMIT, SCREEN_LOADPOINT};
+  for (Screen s : others) TEST_ASSERT_EQUAL(s, pageAfterCarChange(s, true, false));
+}
+
+static void test_no_car_change_no_switch() {
+  TEST_ASSERT_EQUAL(SCREEN_ENERGY, pageAfterCarChange(SCREEN_ENERGY, false, false));
+  TEST_ASSERT_EQUAL(SCREEN_HOME, pageAfterCarChange(SCREEN_HOME, true, true));
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_next_mode_cycles_forward);
@@ -151,5 +173,9 @@ int main(int argc, char **argv) {
   RUN_TEST(test_next_limit_value_steps_by_five);
   RUN_TEST(test_next_limit_value_clamps_percent_range);
   RUN_TEST(test_next_limit_value_clamps_kwh_range);
+  RUN_TEST(test_page_for_car);
+  RUN_TEST(test_car_connects_switches_energy_to_home_only);
+  RUN_TEST(test_car_disconnects_switches_home_to_energy_only);
+  RUN_TEST(test_no_car_change_no_switch);
   return UNITY_END();
 }
