@@ -30,6 +30,11 @@ int nextAnimStep(int step, int animSteps);
 // True while the charge/battery animation should keep advancing.
 bool isAnimationActive(const EvccState &s, const Config &cfg, float threshold = 50.0f);
 
+// The charging sweep on Home runs while a car charges and the power shown is above 0.0 kW (issue
+// #46): evcc's charging flag can stay true for a while after the power has dropped, and the number
+// shows anything below 50 W as 0.0. An unknown power (NaN) follows the flag alone.
+bool sweepWanted(const EvccState &s);
+
 // -- Screen navigation (evcc-knob-remote spec) --------------------------------------
 
 enum Screen { SCREEN_ENERGY = 0, SCREEN_HOME, SCREEN_MODE, SCREEN_LIMIT, SCREEN_PLAN, SCREEN_LOADPOINT };

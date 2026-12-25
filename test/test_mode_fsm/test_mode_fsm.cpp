@@ -152,6 +152,26 @@ static void test_no_car_change_no_switch() {
   TEST_ASSERT_EQUAL(SCREEN_HOME, pageAfterCarChange(SCREEN_HOME, true, true));
 }
 
+static void test_sweep_wanted_needs_shown_power() {
+  EvccState s;
+  s.connected = true;
+  s.charging = true;
+  s.chargeW = 4100;
+  TEST_ASSERT_TRUE(sweepWanted(s));
+  s.chargeW = 49;  // shown as 0.0 kW
+  TEST_ASSERT_FALSE(sweepWanted(s));
+  s.chargeW = 50;
+  TEST_ASSERT_TRUE(sweepWanted(s));
+  s.chargeW = NAN;  // unknown power: the flag decides
+  TEST_ASSERT_TRUE(sweepWanted(s));
+  s.charging = false;
+  s.chargeW = 4100;
+  TEST_ASSERT_FALSE(sweepWanted(s));
+  s.charging = true;
+  s.connected = false;
+  TEST_ASSERT_FALSE(sweepWanted(s));
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_next_mode_cycles_forward);
@@ -177,5 +197,6 @@ int main(int argc, char **argv) {
   RUN_TEST(test_car_connects_switches_energy_to_home_only);
   RUN_TEST(test_car_disconnects_switches_home_to_energy_only);
   RUN_TEST(test_no_car_change_no_switch);
+  RUN_TEST(test_sweep_wanted_needs_shown_power);
   return UNITY_END();
 }

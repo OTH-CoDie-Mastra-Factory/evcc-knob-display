@@ -189,7 +189,8 @@ what SoC, towards what limit, in what mode.
   fill's start and end; it stays within the ring line) sweeps along the fill from its start to
   the SoC, ease-in-out, 2 s per pass and a 0.2 s pause, as evcc's animated stripes on a charging SoC
   bar. With an unknown SoC it runs along the whole track; below 5 % SoC over the first 5 %. It stops
-  when charging stops, on error, and while the display is off.
+  when charging stops, when the charging power shown is 0.0 kW (below 50 W; evcc's charging flag can
+  lag behind, issue #46), on error, and while the display is off.
 
 ### Mode picker (`mode`)
 
