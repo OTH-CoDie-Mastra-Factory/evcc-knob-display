@@ -5,12 +5,14 @@
 #include <WiFi.h>
 
 #include "evcc_parse.h"
+#include "held_writes.h"
 
 namespace {
 
 Config g_cfg;
 SemaphoreHandle_t g_lock;
 EvccState g_state;
+HeldWrites g_held;  // guarded by g_lock
 volatile uint32_t g_version = 0;
 volatile int g_pendingMode = -1;
 volatile int g_pendingLimit = -1;
@@ -161,6 +163,7 @@ void publish(EvccState next) {
     Serial.printf("evcc: first data %lu ms after boot\n", (unsigned long)millis());
   }
   xSemaphoreTake(g_lock, portMAX_DELAY);
+  g_held.settle(next, millis());
   g_state = next;
   xSemaphoreGive(g_lock);
   g_version++;
@@ -269,12 +272,20 @@ void task(void *) {
     int mode = g_pendingMode;
     if (mode >= 0) {
       g_pendingMode = -1;
-      postMode(mode);
+      if (!postMode(mode)) {
+        xSemaphoreTake(g_lock, portMAX_DELAY);
+        g_held.dropMode();  // not written: show evcc's value again
+        xSemaphoreGive(g_lock);
+      }
     }
     int limit = g_pendingLimit;
     if (limit >= 0) {
       g_pendingLimit = -1;
-      postLimit(limit, g_pendingLimitSocKnown);
+      if (!postLimit(limit, g_pendingLimitSocKnown)) {
+        xSemaphoreTake(g_lock, portMAX_DELAY);
+        g_held.dropLimit();
+        xSemaphoreGive(g_lock);
+      }
     }
     // Forecast every 5 minutes once the clock is set; after a failure again in 1 minute.
     static uint32_t forecastAt = 0, forecastWait = 0;
@@ -303,6 +314,7 @@ void evccClientBegin(const Config &cfg) {
 EvccState evccClientGet() {
   xSemaphoreTake(g_lock, portMAX_DELAY);
   EvccState copy = g_state;
+  g_held.apply(copy, millis());
   xSemaphoreGive(g_lock);
   return copy;
 }
@@ -310,12 +322,18 @@ EvccState evccClientGet() {
 uint32_t evccClientVersion() { return g_version; }
 
 void evccClientSetMode(int mode) {
+  xSemaphoreTake(g_lock, portMAX_DELAY);
+  g_held.holdMode(mode, g_cfg.loadpoint, millis());
+  xSemaphoreGive(g_lock);
   g_writeSeq++;
   g_pendingMode = mode;
   if (g_task) xTaskNotifyGive(g_task);
 }
 
 void evccClientSetLimit(int value, bool socKnown) {
+  xSemaphoreTake(g_lock, portMAX_DELAY);
+  g_held.holdLimit(value, socKnown, g_cfg.loadpoint, millis());
+  xSemaphoreGive(g_lock);
   g_writeSeq++;
   g_pendingLimitSocKnown = socKnown;
   g_pendingLimit = value;
@@ -323,6 +341,9 @@ void evccClientSetLimit(int value, bool socKnown) {
 }
 
 void evccClientSetLoadpoint(int loadpoint) {
+  xSemaphoreTake(g_lock, portMAX_DELAY);
+  g_held.dropAll();
+  xSemaphoreGive(g_lock);
   g_writeSeq++;
   g_pendingLoadpoint = loadpoint;
   if (g_task) xTaskNotifyGive(g_task);
